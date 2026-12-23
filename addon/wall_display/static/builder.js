@@ -734,7 +734,7 @@ function units() {
 let offline = false;
 async function poll() {
   const s = await api('state');
-  server = s; units(); picker();
+  server = s; units(); popups(); picker();
   if (offline || !s.connected) status(s.connected ? (dirty() ? 'Not saved' : '') : 'Waiting for Home Assistant', !s.connected);
   offline = !s.connected;
 }

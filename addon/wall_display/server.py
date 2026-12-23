@@ -21,6 +21,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from ha import HomeAssistant, SampleHome
+from popups import Popups, check_popup
 from screens_facts import FACTS, TRANSITIONS
 
 log = logging.getLogger("wall_display")
@@ -42,15 +43,17 @@ class Store:
         self.path = path
         self.displays: dict[str, dict] = {}
         self.units: dict[str, dict] = {}
+        self.popups: dict[str, dict] = {}
         self.changed = lambda: None
         if path.exists():
             saved = json.loads(path.read_text("utf-8"))
             self.displays, self.units = saved["displays"], saved["units"]
+            self.popups = saved.get("popups", {})
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")  # replace in one step, so a power cut cannot leave half a file
-        tmp.write_text(json.dumps({"displays": self.displays, "units": self.units}, indent=1), "utf-8")
+        tmp.write_text(json.dumps({"displays": self.displays, "units": self.units, "popups": self.popups}, indent=1), "utf-8")
         tmp.replace(self.path)
         self.changed()
 
@@ -71,6 +74,7 @@ class App:
         self.wake = asyncio.Event()
         self.last_trigger: dict | None = None
         self.info: dict[str, dict] = {}  # what each screen reports about itself
+        self.popups = Popups(self)
         self.devices = None  # MQTT, when running in Home Assistant
         self.store.changed = self.changed_units
 
@@ -157,6 +161,7 @@ class App:
         if brightness is not None:
             unit["brightness"] = max(5, min(100, brightness))
         self.store.save()
+        self.popups.wake.set()  # none on a screen that is off
         self.spawn(self.send(uid, {"type": "screen", **self.screen(unit)}))
 
     def set_transition(self, uid: str, kind: str | None = None, seconds: float | None = None) -> None:
@@ -202,12 +207,23 @@ class App:
         display = self.store.displays.get(unit["display"] or "")
         own = {k: unit[k] for k in ("transition", "seconds") if unit.get(k)}
         await self.send(uid, {"type": "show", "display": display and {**display, **own, "id": unit["display"]}, "assets": assets(), "screen": self.screen(unit),
-                              "data": await self.data_for(display) if display else {}})
+                              "data": self.with_popup(uid, await self.data_for(display)) if display else {}})
+
+    def with_popup(self, uid: str, data: dict) -> dict:
+        self.popups.sent[uid] = extra = self.popups.for_unit(uid)
+        return {**data, "states": {**data["states"], **extra}}
+
+    async def send_states(self, uid: str) -> None:
+        unit = self.store.units.get(uid)
+        display = unit and self.store.displays.get(unit["display"] or "")
+        if display:
+            await self.send(uid, {"type": "states", **self.with_popup(uid, {"states": self.states_for(display)})})
 
     async def show_display(self, did: str) -> None:
         await asyncio.gather(*(self.show(u) for u, unit in list(self.store.units.items()) if unit["display"] == did))
 
     def state_changed(self, entity: str | None) -> None:
+        self.popups.state_changed(entity)
         self.changed.add(entity)
         self.wake.set()
 
@@ -225,7 +241,7 @@ class App:
                 if None in changed:
                     await self.show(uid)
                 elif changed & self.needs(display)["states"]:
-                    await self.send(uid, {"type": "states", "states": self.states_for(display)})
+                    await self.send_states(uid)
 
     async def refresh(self) -> None:
         while True:
@@ -235,7 +251,7 @@ class App:
                 display = unit and self.store.displays.get(unit["display"] or "")
                 if display:
                     try:
-                        await self.send(uid, {"type": "data", "data": await self.data_for(display)})
+                        await self.send(uid, {"type": "data", "data": self.with_popup(uid, await self.data_for(display))})
                     except Exception:
                         log.exception("Refresh failed")
 
@@ -267,6 +283,9 @@ class App:
 
     async def tap(self, uid: str, wanted: dict) -> None:
         """Carry out a button. A screen can only do what a button on its current display does."""
+        if wanted.get("action") == "popup":
+            self.popups.close(uid)
+            return
         display = self.store.displays.get(self.store.units[uid]["display"] or "") if uid in self.store.units else None
         action, entity, target = (str(wanted.get(k, "")) for k in ("action", "entity", "target"))
         if not display or not any(
@@ -365,7 +384,7 @@ async def state(request):
               "transition": v.get("transition", ""), "seconds": v.get("seconds", 0)}
              for u, v in a.store.units.items()]
     pending = [{"id": u, "code": v["code"]} for u, v in a.pending.items() if u in a.sockets]
-    return web.json_response({"displays": a.store.displays, "units": units, "pending": pending,
+    return web.json_response({"displays": a.store.displays, "units": units, "pending": pending, "popups": a.store.popups,
                               "connected": a.ha.connected, "trigger": a.last_trigger,
                               "devices": a.devices.connected if a.devices else None})
 
@@ -472,6 +491,39 @@ async def delete_unit(request):
     return web.json_response({})
 
 
+@routes.put("/api/popups/{id}")
+async def save_popup(request):
+    a, pid = request.app[APP], request.match_info["id"]
+    if not re.fullmatch(r"[a-z0-9]{4,32}", pid):
+        raise web.HTTPBadRequest(text="Bad id")
+    try:
+        a.store.popups[pid] = check_popup(await request.json(), a.store.units)
+    except ValueError as err:
+        raise web.HTTPBadRequest(text=str(err)) from err
+    a.store.save()
+    a.popups.settings_changed()
+    return web.json_response({})
+
+
+@routes.delete("/api/popups/{id}")
+async def delete_popup(request):
+    a, pid = request.app[APP], request.match_info["id"]
+    a.store.popups.pop(pid, None)
+    a.store.save()
+    a.popups.forget(pid)
+    return web.json_response({})
+
+
+@routes.post("/api/popups/{id}/test")
+async def test_popup(request):
+    a, pid = request.app[APP], request.match_info["id"]
+    if pid not in a.store.popups:
+        raise web.HTTPNotFound(text="That pop-up is gone.")
+    a.popups.test(pid)
+    return web.json_response({"screens": [a.store.units[u]["name"] for u in a.sockets if u in a.store.units
+                                          and a.store.units[u]["display"] and a.popups.camera_for(u)]})
+
+
 async def send_photo(a: App, name: str):
     path = a.folder(name)
     if not path or path.suffix.lower() not in PHOTO_TYPES or not path.is_file():
@@ -547,7 +599,8 @@ async def unit_photo(request):
 async def unit_camera(request):
     a, uid = request.app[APP], unit_of(request)
     display = a.store.displays.get(a.store.units[uid]["display"] or "")
-    if not display or request.match_info["entity"] not in a.needs(display)["cameras"]:
+    allowed = (a.needs(display)["cameras"] if display else set()) | {a.popups.camera_for(uid)}
+    if request.match_info["entity"] not in allowed:
         raise web.HTTPForbidden()
     return await send_camera(a, request.match_info["entity"])
 
@@ -609,7 +662,7 @@ async def serve(a: App, port: int = 8099) -> None:
             await runners[-1].setup()
             await web.TCPSite(runners[-1], host, number).start()
         log.info("Builder on port %d, display units on port %d", port, port + 1)
-        await asyncio.gather(a.ha.run(), a.push_states(), a.refresh(), *([a.devices.run()] if a.devices else []))
+        await asyncio.gather(a.ha.run(), a.push_states(), a.refresh(), a.popups.run(), *([a.devices.run()] if a.devices else []))
     finally:
         for ws in list(a.sockets.values()):
             await ws.close()

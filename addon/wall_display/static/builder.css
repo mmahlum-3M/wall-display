@@ -54,6 +54,7 @@ input[type=color] { padding: 2px; height: 34px; }
 .entry { display: flex; gap: 4px; margin-bottom: 6px; } .entry > :first-child { flex: 1; } .entry input[type=color] { width: 36px; }
 .entry button { padding: 4px 8px; }
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; width: min(480px, 92vw); }
+.problem { color: var(--warn); margin: 0; }
 dialog::backdrop { background: #000a; }
 pre { background: #0f1316; padding: 10px; border-radius: 6px; overflow-x: auto; user-select: all; }
 @media (max-width: 900px) { aside { width: 180px; } #right { width: 220px; } }

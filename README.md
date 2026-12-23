@@ -86,6 +86,12 @@ A calendar's height follows its events, growing down from its top or up from its
 
 Click an empty part of a display to set how it comes in: a fade, a fade through black, a slide, or at once. **Seconds it takes** can be 0.1 to 10. It applies however the change is made: a script, a button, or the list under Screens. A screen can override it with its own **Transition** settings, under Screens or from Home Assistant. Set them before you change the display.
 
+## Camera pop-ups
+
+Under **Pop-ups** in the builder, choose a camera and the sensor that opens it, such as a doorbell or a person sensor. A large one covers the screen and a small one sits in a corner. It stays while the sensor is on, plus the seconds you set, for at most five minutes. A large one goes over a small one.
+
+A tap closes it. A small one then stays away until its sensor has been quiet for a minute; a large one comes back at the next ring. Pop-ups never show on a screen that is off. If the screen is turned on while one is still open, it shows then. **Test** shows it now, also in quiet hours. The picture is renewed every second.
+
 ## Chance of rain
 
 The forecast shows it when the weather service gives one. Home Assistant's default (Met.no, "Forecast Home") usually doesn't. In the US, add the National Weather Service integration and choose its weather entity for the forecast.
@@ -111,3 +117,4 @@ Put `.ttf` files in `addon/wall_display/static/fonts`, named like `Oswald-Light.
     python addon/tests/test_ha.py
     node addon/tests/calendar.test.js
     python addon/tests/test_mqtt.py    (needs: pip install aiomqtt amqtt)
+    python addon/tests/test_popups.py

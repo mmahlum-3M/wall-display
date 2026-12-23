@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Camera pop-ups: show a camera over the display when someone rings the doorbell or a person is seen. Set them up under Pop-ups in the builder.
+
 ## 0.10.0
 
 - Each screen has Transition and Transition time controls in Home Assistant and under Screens. They override what the displays set, so a script can choose how a change looks.

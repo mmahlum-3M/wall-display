@@ -439,7 +439,9 @@ var WD = (function () {
       p.text(st, left, sub ? mid - size * 0.2 : mid + cap / 2, size, p.clipText(st, size, label, room), 'left', fade);
       if (sub) p.text(st, left, mid + size * 0.95, size * 0.8, p.clipText(st, size * 0.8, sub, room), 'left', { alpha: dead ? 0.4 : 0.75 });
     },
-    camera: function (p, o) {
+    camera: function (p, o, data) {
+      var pop = stateOf(data, POPUP);
+      if (pop && pop.attributes.camera === o.entity) return p.rect(o.x, o.y, o.w, o.h, '#26303A'); // it is in the pop-up now
       var st = { font: 'Sans', weight: 400, color: '#9FB0C0' }, t = o.entity ? 'No picture from this camera' : 'Choose a camera';
       p.rect(o.x, o.y, o.w, o.h, '#26303A');
       p.text(st, o.x + o.w / 2, o.y + o.h / 2, p.fit(st, t, o.w * 0.7, o.h * 0.1), t, 'center');
@@ -632,6 +634,36 @@ var WD = (function () {
     return o;
   }
 
+  // A camera over the display, when its sensor goes on. The add-on decides when; it arrives among the states.
+  var POPUP = 'wall_display.popup';
+  function popupBox(display, data, ui) {
+    var s = stateOf(data, POPUP);
+    if (!s || ui && ui.closed === s.attributes.id) return null;
+    var a = s.attributes, W = display.width, H = display.height, large = s.state === 'large';
+    var r = String(a.shape || '4:3').split(':'), ratio = r[0] / r[1] || 4 / 3, gap = Math.min(W, H) * 0.03;
+    var most = large ? W - 2 * gap : Math.min(W, H) * 0.46, bar = a.label ? Math.min(W, H) * (large ? 0.085 : 0.05) : 0;
+    var w = Math.min(most, ((large ? H - 2 * gap : H * 0.46) - bar) * ratio), h = w / ratio + bar;
+    var x = large ? (W - w) / 2 : /left/.test(a.corner) ? gap : W - gap - w;
+    var y = large ? (H - h) / 2 : /top/.test(a.corner) ? gap : H - gap - h;
+    return { x: x, y: y, w: w, h: h, bar: bar, large: large, id: a.id, label: a.label, camera: a.camera, edge: gap * 0.2 };
+  }
+  function drawPopup(p, display, data, ui) {
+    var b = popupBox(display, data, ui), st = { font: 'Sans', weight: 500, color: '#FFFFFF' }, dim = { font: 'Sans', weight: 400, color: '#9FB0C0' };
+    if (!b) return;
+    if (b.large) p.rect(0, 0, display.width, display.height, '#000000', 0, 0.6);
+    p.rect(b.x - b.edge, b.y - b.edge, b.w + 2 * b.edge, b.h + 2 * b.edge, '#F2F5F7', b.edge);
+    p.rect(b.x, b.y, b.w, b.h, '#1B232B');
+    if (b.bar) {
+      var size = Math.min(b.bar * 0.5, p.fit(st, b.label, b.w * 0.92, b.bar)), least = b.bar * 0.32;
+      p.text(st, b.x + b.w / 2, b.y + (b.bar + p.cap(st, Math.max(size, least))) / 2, Math.max(size, least), p.clipText(st, Math.max(size, least), b.label, b.w * 0.92), 'center');
+    }
+    var top = b.y + b.bar, high = b.h - b.bar, t = 'Waiting for the camera';
+    p.text(dim, b.x + b.w / 2, top + high / 2, p.fit(dim, t, b.w * 0.6, high * 0.08), t, 'center');
+    p.out.push({ op: 'clip', x: b.x, y: top, w: b.w, h: high });
+    p.out.push({ op: 'camera', x: b.x, y: top, w: b.w, h: high, entity: b.camera, fit: 'fill', interval: 1 });
+    p.out.push({ op: 'unclip' });
+  }
+
   function render(display, data, nowMs, host, ui) {
     var p = new Painter(host), now = new Date(nowMs);
     p.rect(0, 0, display.width, display.height, display.background || '#000000');
@@ -649,6 +681,7 @@ var WD = (function () {
       p.out.push({ op: 'unclip' });
     });
     p.shadow = false;
+    drawPopup(p, display, data, ui);
     if (ui && ui.note && nowMs < ui.noteUntil) {
       var st = { font: 'Sans', weight: 400, color: '#FFFFFF' }, W = display.width, size = Math.min(W, display.height) * 0.03;
       p.rect(0, display.height - size * 3, W, size * 3, '#8C2F1B', 0, 0.95);
@@ -683,7 +716,12 @@ var WD = (function () {
     note: function (text, nowMs) { cur.ui.note = text; cur.ui.noteUntil = nowMs + 5000; },
     // A tap at x, y. Returns the button's action as JSON, or '' when there is nothing to do.
     tap: function (x, y, nowMs) {
-      var ui = cur.ui, list = cur.display.widgets;
+      var ui = cur.ui, list = cur.display.widgets, b = popupBox(cur.display, cur.data, ui);
+      if (b && (b.large || x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h)) {
+        ui.closed = b.id;
+        ui.armed = -1;
+        return JSON.stringify({ action: 'popup' });
+      }
       for (var i = list.length - 1; i >= 0; i--) {
         var w = list[i], o = w.type === 'button' && settle(w, cur.data);
         if (!o || x < o.x || y < o.y || x > o.x + o.w || y > o.y + o.h) continue;
