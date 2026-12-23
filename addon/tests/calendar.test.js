@@ -24,6 +24,19 @@ const up = run(events(23, 7), { resize: 'up' });
 assert(Math.abs(up.box.y + up.box.h - 1600) < 0.01 && Math.abs(up.box.h - busy.box.h) < 0.01, 'grows up from its bottom edge');
 assert.strictEqual(run(events(23, 7), { resize: 'fixed' }).box.h, 700);
 assert(run(events(23, 7), { textSize: 60 }).box.h < busy.box.h);
+// Stopping before the edge
+const many = events(23, 60), low = { resize: 'up', y: 1220 }; // its bottom is on the bottom edge
+const near = (a, b) => assert(Math.abs(a - b) < 0.01, a + ' is not ' + b);
+near(run(many, low).box.y, 0);
+for (const [extra, top] of [[{ stop: 'middle' }, 960], [{ stop: 'line', stopAt: 400 }, 400]]) {
+  const r = run(many, { ...low, ...extra });
+  near(r.box.y, top); near(r.box.y + r.box.h, 1920);
+  assert(r.texts.some((t) => /^\+\d+ more/.test(t)));
+}
+near(run(events(23, 3), { ...low, stop: 'middle' }).box.h, some.box.h); // small enough: not affected
+const down = run(many, { y: 100, stop: 'middle' });
+near(down.box.y + down.box.h, 960);
+near(run(many, { y: 1000, stop: 'middle' }).box.h, 920); // the middle is behind it
 // Hiding finished events; it is noon on the 22nd
 const day = [
   { summary: 'Done', start: at(22, 8), end: at(22, 9) }, { summary: 'Ended', start: at(22, 11), end: at(22, 12) },

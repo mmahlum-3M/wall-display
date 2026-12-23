@@ -23,6 +23,7 @@ var WD = (function () {
   var ICONS = [['', 'None'], ['bulb', 'Light bulb'], ['power', 'Power'], ['lock', 'Lock'], ['garage', 'Garage'],
     ['play', 'Play'], ['star', 'Star'], ['drop', 'Water drop'], ['gauge', 'Gauge'], ['sunrise', 'Sunrise'],
     ['sunny', 'Sun'], ['clear-night', 'Moon']];
+  function growing(w) { return w.type === 'calendar' && w.resize !== 'fixed'; }
   var TYPES = {
     clock: { name: 'Clock', w: 0.6, h: 0.1, props: [
       { key: 'h24', label: '24-hour', type: 'bool', value: false },
@@ -82,6 +83,10 @@ var WD = (function () {
       { key: 'hidePast', label: 'Hide events once they are over', type: 'bool', value: false },
       { key: 'resize', label: 'Height', type: 'select', value: 'down', options: [
         ['down', 'Follows events, grows down'], ['up', 'Follows events, grows up'], ['fixed', 'Stays as I set it']] },
+      { key: 'stop', label: 'Stop growing at', type: 'select', value: 'edge', when: growing, options: [
+        ['edge', 'Edge of the screen'], ['middle', 'Middle of the screen'], ['line', 'A line I set']] },
+      { key: 'stopAt', label: 'Line, measured from the top', type: 'number', value: 480, min: 0, max: 8000,
+        when: function (w) { return growing(w) && w.stop === 'line'; } },
       { key: 'textSize', label: 'Event text size %', type: 'number', value: 100, min: 50, max: 250 },
       { key: 'header', label: 'Show weekday letters', type: 'bool', value: true },
       { key: 'todayColor', label: 'Today color', type: 'color', value: '#B3261E' }].concat(STYLE) },
@@ -543,11 +548,19 @@ var WD = (function () {
       cells: cells, heights: heights, white: white, total: head + heights.reduce(function (a, b) { return a + b; }, 0) };
   }
 
+  // Where a calendar must stop growing, or null for the edge of the screen. A line behind the
+  // side it grows from cannot stop it, so it does not count.
+  function stopLine(o, display) {
+    var at = o.stop === 'middle' ? display.height / 2 : o.stop === 'line' ? +o.stopAt : NaN;
+    if (!growing(o) || !(at > 0 && at < display.height)) return null;
+    return (o.resize === 'up' ? at < o.y + o.h : at > o.y) ? at : null;
+  }
+
   // A calendar that follows its events: sets its top and height for what is in it now.
   function stretch(p, o, data, now, display) {
     if (o.type !== 'calendar') return;
-    var up = o.resize === 'up', bottom = o.y + o.h, screen = Math.min(display.width, display.height);
-    var limit = o.resize === 'fixed' ? 0 : Math.max(1, up ? Math.min(bottom, display.height) : display.height - o.y);
+    var line = stopLine(o, display), up = o.resize === 'up', bottom = o.y + o.h, screen = Math.min(display.width, display.height);
+    var limit = o.resize === 'fixed' ? 0 : Math.max(1, up ? Math.min(bottom, display.height) - (line || 0) : (line || display.height) - o.y);
     o.plan = planCalendar(p, o, data, now, limit, screen);
     if (limit) {
       o.h = Math.min(limit, o.plan.total);
@@ -634,7 +647,7 @@ var WD = (function () {
   // For the Pi: keep the parsed data here instead of passing it every second.
   var cur = { display: null, data: {}, ui: {} };
   return {
-    TYPES: TYPES, create: create, render: render, bounds: bounds, wait: wait,
+    TYPES: TYPES, create: create, render: render, bounds: bounds, stopLine: stopLine, wait: wait,
     forgetWidths: function () { widths = {}; widthCount = 0; }, // after fonts change
     doorState: doorState, holds: holds, friendly: friendly,
     setDisplay: function (json) { cur.display = JSON.parse(json); cur.ui.armed = cur.ui.tapped = -1; },

@@ -31,6 +31,7 @@ canvas { display: block; width: 100%; height: 100%; }
 .item.on i { display: block; }
 .item.auto i[data-dy='0'], .item.auto i[data-dy='1'] { display: none; } /* its height is automatic */
 .guide { position: absolute; background: #ff4f9a; pointer-events: none; z-index: 2; box-shadow: 0 0 0 .5px #000; }
+.stop { position: absolute; left: 0; right: 0; border-top: 2px dashed #ffb938; margin-top: -1px; pointer-events: none; } /* where a calendar stops growing */
 .guide.center { background: #37e0c8; }
 .tool { display: flex; gap: 6px; align-items: center; }
 .align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }

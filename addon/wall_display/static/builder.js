@@ -202,6 +202,8 @@ function boxes() {
     place(el, w);
     return el;
   }));
+  const w = display.widgets[selected], at = w && WD.stopLine(w, display);
+  if (at) overlay.append(h('div', { className: 'stop', style: `top:${at / display.height * 100}%` }));
 }
 const tools = { snap: true, grid: 0 };
 try { Object.assign(tools, JSON.parse(localStorage.getItem('wall-display-tools'))); } catch { /* start with the defaults */ }
@@ -361,7 +363,7 @@ function field(w, p) {
     set(x, true);
   }));
   if (p.type === 'bool') { const c = h('input', { type: 'checkbox', checked: v }); c.onchange = () => set(c.checked); return h('label', { className: 'check' }, c, p.label); }
-  if (p.type === 'select') return row(p.label, select(p.options, String(v), set));
+  if (p.type === 'select') return row(p.label, select(p.options, String(v), (x) => set(x, p.key === 'stop')));
   if (p.type === 'font') return row(p.label, select(families.map((f) => [f, f === 'Sans' ? 'Standard' : f]), v, set));
   if (p.type === 'folder') return row(p.label, select(choices.folders.map((f) => [f, f || 'media (top folder)']), v, set));
   if (p.type === 'entity') return row(p.label, entityInput(p.domain, v, (x) => set(x, true)));
@@ -463,7 +465,7 @@ function settings() {
     pos.append(row(label, i));
   }
   const order = (to) => { display.widgets.splice(selected, 1); display.widgets.splice(to, 0, w); selected = display.widgets.indexOf(w); change(); };
-  panel.replaceChildren(h('h2', { textContent: t ? t.name : w.type }), h('p', { className: 'hint', textContent: 'Align on display' }), alignButtons(w), ...(t ? t.props.map((p) => field(w, p)) : []),
+  panel.replaceChildren(h('h2', { textContent: t ? t.name : w.type }), h('p', { className: 'hint', textContent: 'Align on display' }), alignButtons(w), ...(t ? t.props.filter((p) => !p.when || p.when(w)).map((p) => field(w, p)) : []),
     h('h2', { textContent: 'Position' }), pos,
     h('div', { className: 'buttons' },
       h('button', { textContent: 'To front', onclick: () => order(display.widgets.length) }), h('button', { textContent: 'To back', onclick: () => order(0) }),

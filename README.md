@@ -76,7 +76,7 @@ Leave out `unit` to change every screen. **Show from a script** in the builder g
 
 Pieces snap to the edges and center of the display and to each other. A green line marks the center of the display, a pink one anything else. **Snap** and **Grid** are at the top; hold Alt while dragging to place freely. **Align on display**, in each piece's settings, moves it exactly to an edge or the center.
 
-A calendar's height follows its events, growing down from its top or up from its bottom, and stops at the edge of the display with "+2 more". Set **Height** to **Stays as I set it** to turn that off. Turn on **Hide events once they are over** to clear the day as it goes; all-day events stay until midnight. Other pieces don't move out of its way, so leave room for a busy week.
+A calendar's height follows its events, growing down from its top or up from its bottom, and stops at the edge of the display with "+2 more". **Stop growing at** can stop it sooner, at the middle of the screen or at a line you set. Set **Height** to **Stays as I set it** to turn growing off. Turn on **Hide events once they are over** to clear the day as it goes; all-day events stay until midnight. Other pieces don't move out of its way, so leave room for a busy week.
 
 ## Buttons, cameras and conditions
 

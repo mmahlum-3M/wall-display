@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Calendars can stop growing at the middle of the screen, or at a line you set.
+
 ## 0.5.1
 
 - New icon.
