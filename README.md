@@ -8,14 +8,14 @@ Build displays by drag and drop inside Home Assistant and show them on linked sc
 
 ## Emulator (Windows)
 
-Double-click `emulator/Start Emulator.bat`. It needs Python from python.org and sets itself up on the first run. A window opens with the emulated screen, and the builder opens in your browser.
+Double-click `emulator/Start Emulator.bat`. It needs Python from python.org and sets itself up on the first run. Enter the address of your Home Assistant and it shows a code, like the Pi: link it in Wall Display, under **Screens**.
 
 - **Screen** picks the shape of the emulated screen. Click it to act out a touch.
-- **Change a sample sensor** tries out conditions, door states and buttons.
+- **Change a sample sensor** (sample data only) tries out conditions, door states and buttons.
 - **Act out a lost connection** shows what the Pi does when Home Assistant is down.
-- **Change data source** switches to your own Home Assistant, with a long-lived access token from an administrator account. The token is saved unencrypted in `.wall-display-emulator` in your user folder. Buttons then switch real things, and photos still come from this computer.
+- **Change connection** can instead run a separate builder on this computer, with sample data or with your devices. The last needs a long-lived access token from an administrator account, which is saved unencrypted in `.wall-display-emulator` in your user folder.
 
-Sample data and your own Home Assistant each keep their own displays. To move a display, use **Export** in one builder and **Import** in the other.
+A builder on this computer keeps its own displays. To move a display, use **Export** in one builder and **Import** in the other.
 
 ## 1. Home Assistant
 

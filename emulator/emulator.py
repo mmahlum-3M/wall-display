@@ -1,7 +1,7 @@
 """Wall Display emulator for Windows.
 
-Runs the add-on's server and the real Pi player on this computer, so displays can be built
-and tested before anything is installed. Uses sample data, or your own Home Assistant.
+Runs the real Pi player in a window, as a screen for the Wall Display add-on in Home Assistant.
+It can also run its own builder on this computer, with sample data or your devices.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "addon" / "wall_display"), str(HERE.parent / "pi")]
 
-from PySide6.QtCore import Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QProcess, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QLinearGradient, QPainter, QPalette  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,  # noqa: E402
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget)
@@ -32,6 +32,12 @@ PORT = 8199
 SCREENS = [("Portrait 1080 x 1920", 1080, 1920), ("Landscape 1920 x 1080", 1920, 1080),
            ("Portrait 1200 x 1920", 1200, 1920), ("Landscape 1280 x 800", 1280, 800),
            ("Landscape 1024 x 600", 1024, 600), ("Landscape 800 x 480", 800, 480)]
+
+
+def addon_address(url: str) -> str:
+    """Where the add-on listens for screens, given Home Assistant's address."""
+    host = urlsplit(url).hostname or ""
+    return f"[{host}]:8100" if ":" in host else f"{host}:8100"
 
 
 class Server:
@@ -77,38 +83,59 @@ class Server:
 
 
 class ConnectDialog(QDialog):
-    def __init__(self, parent: QWidget, saved: dict):
+    def __init__(self, parent: QWidget | None, saved: dict):
         super().__init__(parent)
-        self.setWindowTitle("Data source")
+        self.setWindowTitle("Wall Display emulator: connection")
+        self.mode = QComboBox()
+        for name, mode in (("Link to Wall Display in my Home Assistant (like the Pi)", "linked"),
+                           ("Builder on this PC, sample data", "sample"),
+                           ("Builder on this PC, my Home Assistant's devices", "real")):
+            self.mode.addItem(name, mode)
+        self.mode.setCurrentIndex(max(0, self.mode.findData(saved.get("mode", "linked"))))
         self.url = QLineEdit(saved.get("url", ""), placeholderText="http://homeassistant.local:8123")
         self.token = QLineEdit(saved.get("token", ""), echoMode=QLineEdit.Password)
-        self.real = QCheckBox("Use my Home Assistant instead of sample data")
-        self.real.setChecked(bool(saved.get("use")))
-        note = QLabel("Make the token in Home Assistant: your profile, Security, Long-lived access tokens. An "
+        self.notes = {
+            "linked": "Shows a code to link in Home Assistant, under Wall Display. You build there, and no token is "
+                      "needed. Buttons on a display really do switch things in your home.",
+            "sample": "Nothing is connected. Good for trying things out.",
+            "real": "Make the token in Home Assistant: your profile, Security, Long-lived access tokens. An "
                       f"administrator account is needed.\nIt is saved, unencrypted, only on this computer in\n{HOME}\n\n"
-                      "With your Home Assistant connected, buttons on a display really do switch things in your home.")
-        note.setWordWrap(True)
+                      "With your Home Assistant connected, buttons on a display really do switch things in your home."}
+        self.note = QLabel(wordWrap=True)
+        self.note.setMinimumHeight(130)
+        self.note.setAlignment(Qt.AlignTop)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.check)
         buttons.rejected.connect(self.reject)
         form = QFormLayout(self)
-        form.addRow(self.real)
+        form.addRow(self.mode)
         form.addRow("Address", self.url)
         form.addRow("Access token", self.token)
-        form.addRow(note)
+        form.addRow(self.note)
         form.addRow(buttons)
         self.setMinimumWidth(460)
+        self.mode.currentIndexChanged.connect(self.mode_changed)
+        self.mode_changed()
+
+    def mode_changed(self) -> None:
+        mode = self.mode.currentData()
+        self.url.setEnabled(mode != "sample")
+        self.token.setEnabled(mode == "real")
+        self.note.setText(self.notes[mode])
 
     def check(self) -> None:
         url = self.url.text().strip().rstrip("/")
         if url and "://" not in url:
             url = "http://" + url
         parts = urlsplit(url)
-        if self.real.isChecked() and (parts.scheme not in ("http", "https") or not parts.hostname or parts.path
-                                      or not self.token.text().strip()):
-            QMessageBox.warning(self, "Data source", "Enter the address (without a page name) and the access token.")
+        mode = self.mode.currentData()
+        if mode != "sample" and (parts.scheme not in ("http", "https") or not parts.hostname or parts.path):
+            QMessageBox.warning(self, "Connection", "Enter the address of Home Assistant, without a page name.")
             return
-        self.value = {"use": self.real.isChecked(), "url": url, "token": self.token.text().strip()}
+        if mode == "real" and not self.token.text().strip():
+            QMessageBox.warning(self, "Connection", "Enter the access token.")
+            return
+        self.value = {"mode": mode, "url": url, "token": self.token.text().strip()}
         self.accept()
 
 
@@ -119,9 +146,16 @@ class Emulator(QWidget):
         self.setWindowTitle("Wall Display emulator")
         self.settings = self.read("settings.json")
         self.source = self.read("home-assistant.json")
-        self.sample_photos()
+        self.restart = False
+        self.linked = self.source.get("mode") == "linked" and bool(self.source.get("url"))
 
-        self.link = player.Link(f"127.0.0.1:{port + 1}", home / "screen")
+        if self.linked:
+            self.link = player.Link(addon_address(self.source["url"]), home / "linked-screen")
+        else:
+            self.sample_photos()
+            self.link = player.Link(f"127.0.0.1:{port + 1}", home / "screen")
+        self.online = False
+        self.link.online.connect(self.set_online)
         self.screen = player.Screen(self.link, 0)
         self.stage = QWidget()
         self.stage.setAutoFillBackground(True)
@@ -151,12 +185,17 @@ class Emulator(QWidget):
         for w in (QLabel("<b>Change a sample sensor</b>"), self.entity, self.value, self.button("Set value", self.set_value)):
             sample.addWidget(w)
 
+        self.photo_button = self.button("Open the photo folder", self.open_photos)
         side = QVBoxLayout()
-        for w in (self.button("Open the builder", self.open_builder), QLabel("<b>Screen</b>"), self.size_box,
-                  QLabel("<b>Showing</b>"), self.showing, self.offline, self.sample_box,
-                  QLabel("<b>Data</b>"), self.source_label, self.button("Change data source...", self.connect_dialog),
-                  self.button("Open the photo folder", self.open_photos)):
+        for w in (self.button("Open Home Assistant" if self.linked else "Open the builder", self.open_builder), QLabel("<b>Screen</b>"), self.size_box,
+                  QLabel("Choose the display in Home Assistant: Wall Display, under Screens." if self.linked
+                         else "<b>Showing</b>", wordWrap=True), self.showing, self.offline, self.sample_box,
+                  QLabel("<b>Connection</b>"), self.source_label, self.button("Change connection...", self.connect_dialog),
+                  self.photo_button):
             side.addWidget(w)
+        if self.linked:  # everything else is chosen in Home Assistant
+            for w in (self.sample_box, self.photo_button, self.showing):
+                w.hide()
         side.addStretch()
         hint = QLabel("Click the screen to act out a touch.")
         side.addWidget(hint)
@@ -169,7 +208,9 @@ class Emulator(QWidget):
         room = self.screen_room()
         self.resize(min(room.width() * 9 // 10, 1100), room.height() * 85 // 100)
 
-        self.start_server()
+        self.server: Server | None = None
+        if not self.linked:
+            self.start_server()
         self.link.start()
         self.names: list = []
         self.timer = QTimer(self, interval=700)
@@ -212,7 +253,7 @@ class Emulator(QWidget):
 
     # ---- Server
     def start_server(self) -> None:
-        use = self.source.get("use")
+        use = self.source.get("mode") == "real"
         self.server = Server(self.home, self.port, self.source.get("token", ""), self.source["url"] if use else "")
         self.server.trust(self.link.headers["X-Unit"], self.link.headers["X-Token"])
         self.server.thread.start()
@@ -224,12 +265,18 @@ class Emulator(QWidget):
         if dialog.exec():
             self.source = dialog.value
             self.write("home-assistant.json", self.source)
-            self.server.stop()
-            self.names = []
-            self.start_server()
+            self.restart = True  # starting afresh is simpler than rewiring everything
+            self.close()
+
+    def set_online(self, on: bool) -> None:
+        self.online = on
 
     def sync(self) -> None:
         """Keep the panel in step with the server."""
+        if self.linked:
+            self.source_label.setText(f"Wall Display at {urlsplit(self.source['url']).hostname}: " + (
+                "connected" if self.online else "no connection. Is the add-on running, with port 8100 on?"))
+            return
         if self.server.error:
             self.timer.stop()
             QMessageBox.critical(self, "Wall Display emulator", self.server.error)
@@ -292,14 +339,15 @@ class Emulator(QWidget):
         self.screen.setGeometry((room.width() - size[0]) // 2, (room.height() - size[1]) // 2, *size)
 
     def open_builder(self) -> None:
-        webbrowser.open(f"http://127.0.0.1:{self.port}/")
+        webbrowser.open(self.source["url"] if self.linked else f"http://127.0.0.1:{self.port}/")
 
     def open_photos(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.home / "media")))
 
     def closeEvent(self, event) -> None:
         self.timer.stop()
-        self.server.stop()
+        if self.server:
+            self.server.stop()
         super().closeEvent(event)
 
 
@@ -312,10 +360,19 @@ def main() -> int:
     if sys.stdout is None:
         sys.stdout = sys.stderr = open(HOME / "player.log", "w", encoding="utf-8", buffering=1)
     app = QApplication(sys.argv)
+    if not (HOME / "home-assistant.json").exists():  # first start: ask what to connect to
+        dialog = ConnectDialog(None, {})
+        if not dialog.exec():
+            return 0
+        player.write(HOME / "home-assistant.json", json.dumps(dialog.value).encode())
     window = Emulator()
     window.show()
-    QTimer.singleShot(1500, lambda: window.server.error or window.open_builder())
-    return app.exec()
+    if not window.linked:
+        QTimer.singleShot(1500, lambda: window.server.error or window.open_builder())
+    code = app.exec()
+    if window.restart:
+        QProcess.startDetached(sys.executable, [str(HERE / "emulator.py")])
+    return code
 
 
 if __name__ == "__main__":
