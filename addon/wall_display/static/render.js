@@ -61,7 +61,8 @@ var WD = (function () {
       { key: 'radius', label: 'Corner radius', type: 'number', value: 24, min: 0, max: 500 }].concat(STYLE) },
     camera: { name: 'Camera', w: 0.6, h: 0.18, props: [
       { key: 'entity', label: 'Camera', type: 'entity', domain: 'camera', value: '' },
-      { key: 'interval', label: 'Seconds between pictures', type: 'number', value: 10, min: 1, max: 3600 }, FIT] },
+      { key: 'interval', label: 'Seconds between pictures', type: 'number', value: 10, min: 1, max: 3600 },
+      { key: 'fade', label: 'Fade when the picture changes, for a slideshow', type: 'bool', value: false }, FIT] },
     graph: { name: 'Graph', w: 0.6, h: 0.12, props: [
       { key: 'entity', label: 'Entity (a number)', type: 'entity', value: '' },
       { key: 'hours', label: 'Hours', type: 'number', value: 24, min: 1, max: 168 },
@@ -445,7 +446,8 @@ var WD = (function () {
       var st = { font: 'Sans', weight: 400, color: '#9FB0C0' }, t = o.entity ? 'No picture from this camera' : 'Choose a camera';
       p.rect(o.x, o.y, o.w, o.h, '#26303A');
       p.text(st, o.x + o.w / 2, o.y + o.h / 2, p.fit(st, t, o.w * 0.7, o.h * 0.1), t, 'center');
-      if (o.entity) p.out.push({ op: 'camera', x: o.x, y: o.y, w: o.w, h: o.h, entity: o.entity, fit: o.fit, interval: Math.max(1, +o.interval || 10) });
+      if (o.entity) p.out.push({ op: 'camera', x: o.x, y: o.y, w: o.w, h: o.h, entity: o.entity, fit: o.fit,
+        interval: Math.max(1, +o.interval || 10), fade: o.fade ? FADE : 0 });
     },
     graph: function (p, o, data, now) {
       var hours = Math.max(1, Math.min(168, +o.hours || 24)), end = now.getTime(), start = end - hours * 3600000;

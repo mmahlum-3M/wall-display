@@ -507,17 +507,24 @@ class Screen(QWidget):
         if cam:
             cam["busy"] = False
             if not image.isNull():
-                cam["image"], cam["at"] = image, time.monotonic()
+                now = time.monotonic()
+                if image != cam["image"]:  # fade only from a picture that is on the screen
+                    cam["before"], cam["changed"] = cam["image"] if now - cam["shown"] < 2.5 else None, now
+                cam["image"], cam["at"] = image, now
                 self.redraw()
 
     def camera_picture(self, c: dict, scale: float) -> QImage | None:
-        cam = self.cameras.setdefault(c["entity"], {"image": None, "at": 0.0, "asked": -1e9, "busy": False})
+        cam = self.cameras.setdefault(c["entity"], {"image": None, "at": 0.0, "asked": -1e9, "busy": False,
+                                                    "before": None, "changed": 0.0, "shown": -1e9})
         now = time.monotonic()
         if not cam["busy"] and now - cam["asked"] >= c["interval"] - 0.05:
             cam["busy"], cam["asked"] = True, now
             self.link.want_camera(c["entity"], QSize(round(c["w"] * scale), round(c["h"] * scale)), c["fit"])
         # An old picture must not pass for a current one.
-        return cam["image"] if now - cam["at"] < max(30, c["interval"] * 3) else None
+        if cam["image"] is None or now - cam["at"] >= max(30, c["interval"] * 3):
+            return None
+        cam["shown"] = now
+        return cam["image"]
 
     def set_screen(self, on: bool, brightness: int) -> None:
         if (on, brightness) != (self.on, self.brightness):
@@ -698,11 +705,19 @@ class Screen(QWidget):
                 if image and alpha:
                     self.draw_image(p, box, image, alpha, scale)
         elif op == "camera":
-            image = self.camera_picture(c, scale)
+            image, fade = self.camera_picture(c, scale), c.get("fade", 0) / 1000
             if image:
-                box = QRectF(c["x"], c["y"], c["w"], c["h"])
+                box, cam = QRectF(c["x"], c["y"], c["w"], c["h"]), self.cameras[c["entity"]]
+                part = (time.monotonic() - cam["changed"]) / fade if fade and cam["before"] else 1
                 p.fillRect(box, Qt.black)
-                self.draw_image(p, box, image, 1, scale)
+                if part < 1:
+                    self.draw_image(p, box, cam["before"], 1, scale)
+                    QTimer.singleShot(40, self.redraw)
+                else:
+                    cam["before"] = None
+                self.draw_image(p, box, image, min(1, part), scale)
+            elif fade:
+                self.missing = True  # a slideshow's first picture is worth waiting for, like a photo
         p.setOpacity(1)
 
     @staticmethod

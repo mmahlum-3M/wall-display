@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- The Camera piece can fade when its picture changes, for a slideshow that Home Assistant shows as a camera.
+
 ## 0.11.0
 
 - Camera pop-ups: show a camera over the display when someone rings the doorbell or a person is seen. Set them up under Pop-ups in the builder.

@@ -27,13 +27,21 @@ function WDPaint(redraw) {
     ctx.drawImage(img, c.x + (c.w - w) / 2, c.y + (c.h - ht) / 2, w, ht);
   }
   const cameras = new Map();
+  const small = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  small.canvas.width = small.canvas.height = 24;
+  const gist = (img) => { small.drawImage(img, 0, 0, 24, 24); return small.getImageData(0, 0, 24, 24).data.join(); };
+  let fading = 0;
   function cameraPicture(c) {
     let cam = cameras.get(c.entity);
-    if (!cam) cameras.set(c.entity, cam = { asked: 0, at: 0, img: null, busy: false });
+    if (!cam) cameras.set(c.entity, cam = { asked: 0, at: 0, img: null, busy: false, gist: '', before: null, changed: 0 });
     if (!cam.busy && Date.now() - cam.asked >= c.interval * 1000) {
       const img = new Image();
       cam.busy = true; cam.asked = Date.now();
-      img.onload = () => { cam.busy = false; cam.img = img; cam.at = Date.now(); redraw(); };
+      img.onload = () => {
+        const now = gist(img);
+        if (now !== cam.gist) { cam.before = cam.img; cam.changed = Date.now(); cam.gist = now; }
+        cam.busy = false; cam.img = img; cam.at = Date.now(); redraw();
+      };
       img.onerror = () => { cam.busy = false; };
       img.src = `camera/${encodeURIComponent(c.entity)}?t=${cam.asked}`;
     }
@@ -65,7 +73,15 @@ function WDPaint(redraw) {
         photo(ctx, c, image(c.name), c.alpha);
       } else if (c.op === 'camera') {
         const img = cameraPicture(c);
-        if (img) { ctx.fillStyle = '#000'; ctx.fillRect(c.x, c.y, c.w, c.h); photo(ctx, c, img, 1); }
+        if (img) {
+          const cam = cameras.get(c.entity), part = c.fade && cam.before ? (Date.now() - cam.changed) / c.fade : 1;
+          ctx.fillStyle = '#000'; ctx.fillRect(c.x, c.y, c.w, c.h);
+          if (part < 1) {
+            photo(ctx, c, cam.before, 1);
+            fading = fading || setTimeout(() => { fading = 0; redraw(); }, 40);
+          } else cam.before = null;
+          photo(ctx, c, img, Math.min(1, part));
+        }
       }
       ctx.globalAlpha = 1;
     }

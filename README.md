@@ -23,7 +23,7 @@ A builder on this computer keeps its own displays. To move a display, use **Expo
 2. Install **Wall Display** and start it. The first install builds the add-on and can take a few minutes.
 3. Turn on **Show in sidebar** and open it.
 
-No access token is needed. Photos come from folders in Home Assistant's media library.
+No access token is needed. Photos come from folders in Home Assistant's media library. For a slideshow that Home Assistant shows as a camera, such as Album Slideshow, use the Camera piece and turn on its fade.
 
 ## 2. Raspberry Pi
 
