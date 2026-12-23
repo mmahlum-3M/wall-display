@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.12.0
 
 - Raspberry Pi screens update themselves when you update this add-on, and go back to the version they had if the new one doesn't work.
 
