@@ -28,10 +28,12 @@ canvas { display: block; width: 100%; height: 100%; }
 .item:hover { outline-color: #ffffff88; }
 .item.on { outline: 2px solid var(--accent); }
 .item i { position: absolute; width: 12px; height: 12px; background: #fff; border: 2px solid var(--accent); border-radius: 3px; display: none; }
-.item.on i { display: block; }
+.item.on i { display: block; } .item.many i { display: none; }
 .item.auto i[data-dy='0'], .item.auto i[data-dy='1'] { display: none; } /* its height is automatic */
 .guide { position: absolute; background: #ff4f9a; pointer-events: none; z-index: 2; box-shadow: 0 0 0 .5px #000; }
-.stop { position: absolute; left: 0; right: 0; border-top: 2px dashed #ffb938; margin-top: -1px; pointer-events: none; } /* where a calendar stops growing */
+.stop { position: absolute; left: 0; right: 0; height: 14px; margin-top: -7px; cursor: ns-resize; z-index: 3; touch-action: none; } /* where a calendar stops growing */
+.stop::before { content: ''; position: absolute; left: 0; right: 0; top: 6px; border-top: 2px dashed #ffb938; }
+.stop b { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #ffb938; color: #2b1c00; font-size: 11px; padding: 1px 8px; border-radius: 8px; white-space: nowrap; }
 .guide.center { background: #37e0c8; }
 .tool { display: flex; gap: 6px; align-items: center; }
 .align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }

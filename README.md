@@ -74,9 +74,11 @@ Leave out `unit` to change every screen. **Show from a script** in the builder g
 
 ## Placing pieces
 
-Pieces snap to the edges and center of the display and to each other. A green line marks the center of the display, a pink one anything else. **Snap** and **Grid** are at the top; hold Alt while dragging to place freely. **Align on display**, in each piece's settings, moves it exactly to an edge or the center.
+Pieces snap to the edges and center of the display and to each other. A green line marks the center of the display, a pink one anything else. **Snap** and **Grid** are at the top; hold Alt while dragging to place freely. **Align on display**, in each piece's settings, moves it exactly to an edge or the center. **Snap an edge** puts one of its edges on a line, such as its top on the middle of the display.
 
-A calendar's height follows its events, growing down from its top or up from its bottom, and stops at the edge of the display with "+2 more". **Stop growing at** can stop it sooner, at the middle of the screen or at a line you set. Set **Height** to **Stays as I set it** to turn growing off. Turn on **Hide events once they are over** to clear the day as it goes; all-day events stay until midnight. Other pieces don't move out of its way, so leave room for a busy week.
+Ctrl-click to select several pieces, and Ctrl+A for all of them. **Array** spreads them evenly over the display or half of it. With one piece selected, it makes that many copies.
+
+A calendar's height follows its events, growing down from its top or up from its bottom, and stops at the edge of the display with "+2 more". **Stop growing at** can stop it sooner, at the middle of the screen or at a line you set. You can also drag the **Stops here** line on the screen. Set **Height** to **Stays as I set it** to turn growing off. Turn on **Hide events once they are over** to clear the day as it goes; all-day events stay until midnight. Other pieces don't move out of its way, so leave room for a busy week.
 
 ## Buttons, cameras and conditions
 

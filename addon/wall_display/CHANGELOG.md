@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Snap an edge: put a piece's top, middle, bottom or a side exactly on a line of the display.
+- Array: make evenly spread copies of a piece, or spread the selected pieces evenly.
+- Select several pieces with Ctrl-click, to move, copy or delete them together.
+- Drag the "Stops here" line to set how far a calendar may grow.
+
 ## 0.6.0
 
 - Calendars can stop growing at the middle of the screen, or at a line you set.

@@ -188,10 +188,17 @@ function place(el, piece) {
   const s = scale(), w = real(piece);
   Object.assign(el.style, { left: w.x * s + 'px', top: w.y * s + 'px', width: w.w * s + 'px', height: w.h * s + 'px' });
 }
+// Pieces picked together with Ctrl or Shift. They count only while the selected piece is one of them.
+let group = [];
+function chosen() {
+  const w = display.widgets[selected], all = group.filter((x) => display.widgets.includes(x));
+  return !w ? [] : all.length > 1 && all.includes(w) ? all : [w];
+}
 function boxes() {
   if (!display) return overlay.replaceChildren();
+  const picked = chosen();
   overlay.replaceChildren(...display.widgets.map((w, i) => {
-    const el = h('div', { className: 'item' + (i === selected ? ' on' : ''), title: WD.TYPES[w.type]?.name || w.type });
+    const el = h('div', { className: 'item' + (picked.includes(w) ? picked.length > 1 ? ' on many' : ' on' : ''), title: WD.TYPES[w.type]?.name || w.type });
     if (follows(w)) el.classList.add('auto');
     for (const [dx, dy, cur] of [[0, 0, 'nwse'], [1, 0, 'nesw'], [0, 1, 'nesw'], [1, 1, 'nwse'], [.5, 0, 'ns'], [.5, 1, 'ns'], [0, .5, 'ew'], [1, .5, 'ew']]) {
       const k = h('i'); k.dataset.dx = dx; k.dataset.dy = dy;
@@ -202,8 +209,34 @@ function boxes() {
     place(el, w);
     return el;
   }));
-  const w = display.widgets[selected], at = w && WD.stopLine(w, display);
-  if (at) overlay.append(h('div', { className: 'stop', style: `top:${at / display.height * 100}%` }));
+  if (picked.length === 1 && follows(picked[0])) overlay.append(stopHandle(picked[0]));
+}
+// The line where a calendar stops growing. Drag it to set how far it may go.
+function stopHandle(w) {
+  const at = () => WD.stopLine(w, display) ?? (w.resize === 'up' ? 0 : display.height);
+  const el = h('div', { className: 'stop', title: 'Drag to set where the calendar stops growing' }, h('b', { textContent: 'Stops here' }));
+  const put = () => { el.style.top = at() / display.height * 100 + '%'; };
+  put();
+  el.onpointerdown = (e) => {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    const s = scale(), start = at(), i = display.widgets.indexOf(w), box = real(w), lines = snapLines([i]).ys;
+    const move = (m) => {
+      const y = start + (m.clientY - e.clientY) / s, hit = m.altKey ? null : snap([y], lines, 9 / s);
+      let v = Math.round(Math.max(0, Math.min(display.height, y + (hit ? hit.by : 0))));
+      v = w.resize === 'up' ? Math.min(v, Math.round(box.y + box.h) - 40) : Math.max(v, Math.round(box.y) + 40); // stay on the side it grows to
+      if (v <= 0 || v >= display.height) w.stop = 'edge';
+      else if (v === display.height / 2) w.stop = 'middle';
+      else { w.stop = 'line'; w.stopAt = v; }
+      put(); place(overlay.children[i], w); guides(null, hit); draw();
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      guides(null, null); change();
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  };
+  return el;
 }
 const tools = { snap: true, grid: 0 };
 try { Object.assign(tools, JSON.parse(localStorage.getItem('wall-display-tools'))); } catch { /* start with the defaults */ }
@@ -227,7 +260,7 @@ function snap(points, lines, reach) {
 }
 function snapLines(skip) {
   const xs = [0, display.width / 2, display.width], ys = [0, display.height / 2, display.height];
-  display.widgets.map(real).forEach((w, i) => { if (i !== skip) { xs.push(w.x, w.x + w.w / 2, w.x + w.w); ys.push(w.y, w.y + w.h / 2, w.y + w.h); } });
+  display.widgets.map(real).forEach((w, i) => { if (!skip.includes(i)) { xs.push(w.x, w.x + w.w / 2, w.x + w.w); ys.push(w.y, w.y + w.h / 2, w.y + w.h); } });
   return { xs, ys };
 }
 function nearest(points, targets, reach) {
@@ -248,14 +281,27 @@ overlay.addEventListener('pointerdown', (e) => {
   if (e.button) return;
   const el = e.target.closest('.item'), i = el ? +el.dataset.i : -1;
   if (document.activeElement !== document.body) document.activeElement.blur();
+  if (i >= 0 && (e.ctrlKey || e.metaKey || e.shiftKey)) { // add to the pieces picked, or take out
+    e.preventDefault();
+    const hit = display.widgets[i], now = chosen();
+    group = now.includes(hit) ? now.filter((x) => x !== hit) : [...now, hit];
+    selected = display.widgets.indexOf(group[group.length - 1]);
+    boxes(); settings();
+    return;
+  }
+  const together = i >= 0 && chosen().length > 1 && chosen().includes(display.widgets[i]);
+  if (!together) group = [];
   if (i !== selected) { selected = i; boxes(); settings(); }
   if (i < 0) return;
   e.preventDefault();
   const w = display.widgets[i], o = { ...w, ...real(w) }, node = overlay.children[i], grip = e.target.tagName === 'I' ? e.target.dataset : null;
-  const s = scale(), lines = snapLines(i), reach = 9 / s;
+  const s = scale(), others = chosen().filter((x) => x !== w).map((x) => ({ x, o: { ...x, ...real(x) }, node: overlay.children[display.widgets.indexOf(x)] }));
+  const lines = snapLines(chosen().map((x) => display.widgets.indexOf(x))), reach = 9 / s;
+  let moved = false;
   const move = (m) => {
     const mx = (m.clientX - e.clientX) / s, my = (m.clientY - e.clientY) / s, free = m.altKey;
     let gx = null, gy = null;
+    moved = true;
     w.y = o.y; w.h = o.h;
     if (!grip) {
       const x = o.x + mx, y = o.y + my;
@@ -271,12 +317,17 @@ overlay.addEventListener('pointerdown', (e) => {
       Object.assign(w, { x: l, y: t, w: r - l, h: b - t });
     }
     keepReachable(w);
+    for (const t of others) {
+      Object.assign(t.x, { x: t.o.x + w.x - o.x, y: t.o.y + w.y - o.y, h: t.o.h });
+      keepReachable(t.x); place(t.node, t.x);
+    }
     place(node, w); guides(gx, gy); draw();
   };
   const up = () => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     guides(null, null);
-    for (const k of 'xywh') w[k] = Math.round(w[k]);
+    if (!moved && together) { group = []; boxes(); settings(); return; } // a plain click picks just this one
+    for (const t of [w, ...others.map((x) => x.x)]) for (const k of 'xywh') t[k] = Math.round(t[k]);
     change();
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -293,7 +344,7 @@ function add(type, cx, cy) {
   Object.assign(w, { w: wide, h: Math.max(4, Math.min(tall, display.height)) });
   w.x = Math.round(Math.max(0, Math.min(display.width - w.w, cx - w.w / 2)));
   w.y = Math.round(Math.max(0, Math.min(display.height - w.h, cy - w.h / 2)));
-  const lines = snapLines(-1), reach = 9 / scale();
+  const lines = snapLines([]), reach = 9 / scale();
   const sx = snap([w.x, w.x + w.w / 2, w.x + w.w], lines.xs, reach), sy = snap([w.y, w.y + w.h / 2, w.y + w.h], lines.ys, reach);
   w.x = Math.round(w.x + (sx ? sx.by : 0)); w.y = Math.round(w.y + (sy ? sy.by : 0));
   // Start with the obvious entity, when there is just one candidate of that kind.
@@ -457,6 +508,13 @@ function settings() {
         h('button', { textContent: 'Delete display', className: 'danger', onclick: attempt(removeDisplay) })),
       h('p', { className: 'hint', textContent: 'Click a piece on the screen to change it. Hold Alt while dragging to turn off snapping.' }));
   }
+  const picked = chosen();
+  if (picked.length > 1) {
+    return panel.replaceChildren(h('h2', { textContent: `${picked.length} pieces selected` }),
+      h('p', { className: 'hint', textContent: 'Drag one to move them all. Ctrl-click a piece to add it or take it out.' }),
+      ...edgeTool(), ...arrayTool(),
+      h('div', { className: 'buttons' }, h('button', { textContent: 'Duplicate', onclick: copyPiece }), h('button', { textContent: 'Delete', className: 'danger', onclick: removePiece })));
+  }
   const t = WD.TYPES[w.type], at = real(w), pos = h('div', { className: 'pos' });
   for (const [k, label] of [['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']]) {
     const i = h('input', { type: 'number', value: Math.round(at[k]), disabled: follows(w) && (k === 'h' || k === 'y' && w.resize === 'up') });
@@ -465,12 +523,94 @@ function settings() {
     pos.append(row(label, i));
   }
   const order = (to) => { display.widgets.splice(selected, 1); display.widgets.splice(to, 0, w); selected = display.widgets.indexOf(w); change(); };
-  panel.replaceChildren(h('h2', { textContent: t ? t.name : w.type }), h('p', { className: 'hint', textContent: 'Align on display' }), alignButtons(w), ...(t ? t.props.filter((p) => !p.when || p.when(w)).map((p) => field(w, p)) : []),
-    h('h2', { textContent: 'Position' }), pos,
+  panel.replaceChildren(h('h2', { textContent: t ? t.name : w.type }), h('p', { className: 'hint', textContent: 'Align on display' }), alignButtons(w), ...edgeTool(), ...(t ? t.props.filter((p) => !p.when || p.when(w)).map((p) => field(w, p)) : []),
+    h('h2', { textContent: 'Position' }), pos, ...arrayTool(),
     h('div', { className: 'buttons' },
       h('button', { textContent: 'To front', onclick: () => order(display.widgets.length) }), h('button', { textContent: 'To back', onclick: () => order(0) }),
       h('button', { textContent: 'Duplicate', onclick: copyPiece }), h('button', { textContent: 'Delete', className: 'danger', onclick: removePiece })));
 }
+// ---- Put one edge of a piece on a line of the display
+const EDGES = { top: ['y', 0, 'Top edge'], middle: ['y', .5, 'Middle (up and down)'], bottom: ['y', 1, 'Bottom edge'],
+  left: ['x', 0, 'Left edge'], center: ['x', .5, 'Center (left to right)'], right: ['x', 1, 'Right edge'] };
+const LINES = { y: [['0', 'Top of the display'], ['0.5', 'Middle of the display'], ['1', 'Bottom of the display']],
+  x: [['0', 'Left of the display'], ['0.5', 'Center of the display'], ['1', 'Right of the display']] };
+const edge = { from: 'top', to: '0.5' };
+function edgeTool() {
+  const [axis, part] = EDGES[edge.from], size = axis === 'y' ? 'h' : 'w';
+  const go = () => {
+    for (const w of chosen()) {
+      Object.assign(w, real(w));
+      w[size] = Math.round(w[size]);
+      w[axis] = Math.round((axis === 'y' ? display.height : display.width) * edge.to - w[size] * part);
+      if (follows(w) && part !== .5 && axis === 'y') w.resize = part ? 'up' : 'down'; // that edge stays put as events change
+      w.x = Math.round(w.x); w.y = Math.round(w.y);
+      keepReachable(w);
+    }
+    change();
+  };
+  return [h('h2', { textContent: 'Snap an edge' }), h('div', { className: 'pos' },
+    row('Put its', select(Object.entries(EDGES).map(([k, v]) => [k, v[2]]), edge.from, (v) => { edge.from = v; settings(); })),
+    row('On the', select(LINES[axis], edge.to, (v) => { edge.to = v; }))),
+  h('div', { className: 'buttons' }, h('button', { textContent: 'Snap', id: 'snap-edge', onclick: go }))];
+}
+
+// ---- Array: copies of one piece, or the pieces selected, spread evenly over an area
+const AREAS = { all: ['Whole display', 0, 0, 1, 1], top: ['Top half', 0, 0, 1, .5], bottom: ['Bottom half', 0, .5, 1, .5],
+  left: ['Left half', 0, 0, .5, 1], right: ['Right half', .5, 0, .5, 1], here: ['Where they are now'] };
+const arr = { cols: 3, rows: 1, area: 'all', fill: false, gap: 20 };
+function arrayTool() {
+  const many = chosen().length > 1;
+  const number = (key, label, min, max) => {
+    const i = h('input', { type: 'number', value: arr[key], min, max, step: 1, required: true });
+    i.oninput = () => { if (i.checkValidity()) arr[key] = +i.value; };
+    return row(label, i);
+  };
+  const fill = h('input', { type: 'checkbox', checked: arr.fill });
+  fill.onchange = () => { arr.fill = fill.checked; settings(); };
+  return [h('h2', { textContent: 'Array' }),
+    h('p', { className: 'hint', textContent: many ? 'Spreads these pieces evenly, row by row.' : 'Makes copies of this piece, spread evenly. Ctrl-click other pieces to spread those instead.' }),
+    h('div', { className: 'pos' }, number('cols', 'Across', 1, 50), many ? null : number('rows', 'Down', 1, 50)),
+    row('Over the', select(Object.entries(AREAS).map(([k, v]) => [k, v[0]]), arr.area, (v) => { arr.area = v; })),
+    h('label', { className: 'check' }, fill, 'Resize them to fill the area'),
+    arr.fill ? number('gap', 'Space between', 0, 1000) : null,
+    h('div', { className: 'buttons' }, h('button', { textContent: many ? 'Spread evenly' : 'Make array', id: 'make-array', onclick: attempt(makeArray) }))].filter(Boolean);
+}
+function makeArray() {
+  const from = chosen(), many = from.length > 1, now = from.map((w) => ({ ...real(w) }));
+  const count = many ? from.length : arr.cols * arr.rows, cols = Math.min(arr.cols, count), rows = Math.ceil(count / cols);
+  if (count < 2) throw new Error('Choose at least 2 across or down');
+  if (count > 200) throw new Error('That is more than 200 pieces');
+  // Read the pieces as they are on the screen: rows from the top, each from the left.
+  let order = now.map((r, i) => i).sort((a, b) => now[a].y + now[a].h / 2 - now[b].y - now[b].h / 2);
+  order = Array.from({ length: Math.ceil(order.length / cols) }, (_, r) => order.slice(r * cols, r * cols + cols)
+    .sort((a, b) => now[a].x + now[a].w / 2 - now[b].x - now[b].w / 2)).flat();
+  const [, ax, ay, aw, ah] = AREAS[arr.area], W = display.width, H = display.height;
+  const x0 = Math.min(...now.map((r) => r.x)), y0 = Math.min(...now.map((r) => r.y));
+  const area = arr.area === 'here' ? { x: x0, y: y0, w: Math.max(...now.map((r) => r.x + r.w)) - x0, h: Math.max(...now.map((r) => r.y + r.h)) - y0 }
+    : { x: ax * W, y: ay * H, w: aw * W, h: ah * H };
+  const outer = arr.area === 'here' ? 0 : 1; // the same space at the outside, except when keeping to the pieces' own area
+  const sizes = Array.from({ length: count }, (_, i) => now[many ? order[i] : 0]);
+  const spread = (n, room, start, size, at) => {
+    const cells = Array.from({ length: n }, (_, c) => arr.fill ? (room - arr.gap * (n - 1 + 2 * outer)) / n : Math.max(...sizes.filter((_, i) => at(i) === c).map((s) => s[size])));
+    const gaps = n - 1 + 2 * outer, left = room - cells.reduce((a, b) => a + b, 0), gap = arr.fill ? arr.gap : gaps ? left / gaps : 0;
+    if (cells[0] < 4 || !arr.fill && left < -0.5) throw new Error(arr.fill ? 'Too little room: use less space between them, or fewer' : 'They do not fit at this size: turn on "Resize them to fill the area", or use fewer');
+    let p = start + gap * outer;
+    return cells.map((c) => { const cell = { at: p, size: c }; p += c + gap; return cell; });
+  };
+  const xs = spread(cols, area.w, area.x, 'w', (i) => i % cols), ys = spread(rows, area.h, area.y, 'h', (i) => Math.floor(i / cols));
+  const pieces = many ? order.map((i) => from[i]) : [from[0], ...Array.from({ length: count - 1 }, () => JSON.parse(json(from[0])))];
+  pieces.forEach((w, i) => {
+    const cx = xs[i % cols], cy = ys[Math.floor(i / cols)], s = sizes[i];
+    const ww = arr.fill ? cx.size : s.w, hh = arr.fill ? cy.size : s.h;
+    const l = Math.round(cx.at + (cx.size - ww) / 2), t = Math.round(cy.at + (cy.size - hh) / 2);
+    Object.assign(w, { x: l, y: t, w: Math.round(ww), h: Math.round(hh) });
+  });
+  if (!many) display.widgets.splice(selected + 1, 0, ...pieces.slice(1));
+  group = pieces; // stay selected, to try other settings
+  status('');
+  change();
+}
+
 function alignButtons(w) {
   const X = { left: () => 0, center: () => (display.width - w.w) / 2, right: () => display.width - w.w };
   const Y = { top: () => 0, middle: () => (display.height - w.h) / 2, bottom: () => display.height - w.h };
@@ -484,10 +624,10 @@ function alignButtons(w) {
     b('Full width', 'As wide as the display', () => { w.x = 0; w.w = display.width; }, 'wide'));
 }
 function copyPiece() {
-  const c = JSON.parse(json(display.widgets[selected])); c.x += 30; c.y += 30; keepReachable(c);
-  display.widgets.push(c); selected = display.widgets.length - 1; change();
+  const copies = chosen().map((w) => { const c = JSON.parse(json(w)); c.x += 30; c.y += 30; keepReachable(c); return c; });
+  display.widgets.push(...copies); group = copies; selected = display.widgets.length - 1; change();
 }
-function removePiece() { display.widgets.splice(selected, 1); selected = -1; change(); }
+function removePiece() { const gone = chosen(); display.widgets = display.widgets.filter((w) => !gone.includes(w)); selected = -1; change(); }
 
 // ---- Displays
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
@@ -600,10 +740,11 @@ addEventListener('keydown', (e) => {
   if (!display || $('dialog').open || e.target.matches('input, select, textarea')) return;
   if (cmd && k === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
   if (cmd && k === 'y') { e.preventDefault(); return redo(); }
+  if (cmd && k === 'a') { e.preventDefault(); group = [...display.widgets]; selected = group.length - 1; boxes(); settings(); return; }
   const w = display.widgets[selected];
   if (!w) return;
   const by = { arrowleft: ['x', -1], arrowright: ['x', 1], arrowup: ['y', -1], arrowdown: ['y', 1] }[k];
-  if (by) { e.preventDefault(); w[by[0]] += by[1] * (e.shiftKey ? 10 : 1); keepReachable(w); change('nudge' + selected); }
+  if (by) { e.preventDefault(); for (const x of chosen()) { x[by[0]] += by[1] * (e.shiftKey ? 10 : 1); keepReachable(x); } change('nudge' + selected); }
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); removePiece(); }
   else if (cmd && k === 'd') { e.preventDefault(); copyPiece(); }
   else if (k === 'escape') { selected = -1; boxes(); settings(); }
