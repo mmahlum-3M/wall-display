@@ -86,7 +86,7 @@ async def check():
         app.store.displays["new00001"] = {"name": "New", "widgets": []}
         app.store.save()
         await until(lambda: "New" in conf("select", "display")["options"], "new display offered")
-        t.assertEqual(conf("switch", "screen")["device"]["name"], "Hall")
+        await until(lambda: conf("switch", "screen")["device"]["name"] == "Hall", "renamed")
         del app.store.units[UID]
         app.store.save()
         await until(lambda: not any(v for k, v in seen.items() if k.startswith("homeassistant/")), "unlinked screen removed")
