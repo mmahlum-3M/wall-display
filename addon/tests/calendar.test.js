@@ -24,6 +24,13 @@ const up = run(events(23, 7), { resize: 'up' });
 assert(Math.abs(up.box.y + up.box.h - 1600) < 0.01 && Math.abs(up.box.h - busy.box.h) < 0.01, 'grows up from its bottom edge');
 assert.strictEqual(run(events(23, 7), { resize: 'fixed' }).box.h, 700);
 assert(run(events(23, 7), { textSize: 60 }).box.h < busy.box.h);
+// Larger dates
+const font = (extra) => { const w = Object.assign(WD.create('calendar'), { x: 0, y: 0, w: 1080, h: 700 }, extra);
+  const c = WD.render({ ...screen, widgets: [w] }, {}, now, host); return { date: c.find((x) => x.text === '22').size, letter: c.find((x) => x.text === 'S').size, circle: c.find((x) => x.op === 'rect' && x.r > 20).w }; };
+const usual = font({}), large = font({ dateSize: 130 }), most = font({ dateSize: 200 });
+assert(Math.abs(large.date / usual.date - 1.3) < 0.01 && Math.abs(large.letter / usual.letter - 1.3) < 0.01);
+assert(most.date > large.date && most.circle <= 1080 / 7, 'dates stay in their column');
+for (const r of [run(events(23, 7), { dateSize: 200, textSize: 200 })]) assert(r.bottom <= r.box.y + r.box.h);
 // Stopping before the edge
 const many = events(23, 60), low = { resize: 'up', y: 1220 }; // its bottom is on the bottom edge
 const near = (a, b) => assert(Math.abs(a - b) < 0.01, a + ' is not ' + b);

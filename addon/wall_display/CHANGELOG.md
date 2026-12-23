@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Calendars have a size setting for the dates and weekday letters.
+
 ## 0.7.0
 
 - Snap an edge: put a piece's top, middle, bottom or a side exactly on a line of the display.

@@ -88,6 +88,7 @@ var WD = (function () {
       { key: 'stopAt', label: 'Line, measured from the top', type: 'number', value: 480, min: 0, max: 8000,
         when: function (w) { return growing(w) && w.stop === 'line'; } },
       { key: 'textSize', label: 'Event text size %', type: 'number', value: 100, min: 50, max: 250 },
+      { key: 'dateSize', label: 'Date and weekday size %', type: 'number', value: 100, min: 50, max: 200 },
       { key: 'header', label: 'Show weekday letters', type: 'bool', value: true },
       { key: 'todayColor', label: 'Today color', type: 'color', value: '#B3261E' }].concat(STYLE) },
     photos: { name: 'Photos', w: 1, h: 0.5, props: [
@@ -516,7 +517,9 @@ var WD = (function () {
     var first = addDays(today, -today.getDay()), days = eventsByDay(o, data, first, weeks * 7, now);
     // Text follows the cells when the height is set, otherwise the screen.
     var u = Math.min(cw, limit ? screen * 0.16 : o.h / weeks * 0.7), i;
-    var head = o.header ? u * 0.4 : 0, big = u * 0.48, size = u * 0.115 * Math.max(50, Math.min(250, +o.textSize || 100)) / 100;
+    var dates = Math.max(50, Math.min(200, +o.dateSize || 100)) / 100;
+    // Today's circle is 1.44 times as wide as the dates are tall, and has to stay in its column.
+    var big = Math.min(u * 0.48 * dates, cw * 0.66), head = o.header ? big / 0.48 * 0.4 : 0, size = u * 0.115 * Math.max(50, Math.min(250, +o.textSize || 100)) / 100;
     var lh = size * 1.36, pad = u * 0.03, white = { font: o.font, weight: o.weight, color: '#FFFFFF' }, need = [];
     if (!limit) big = Math.min(big, (o.h - head) / weeks * 0.4);
     for (i = 0; i < weeks; i++) need.push(big * 1.6);
@@ -570,7 +573,7 @@ var WD = (function () {
 
   function calendar(p, o) {
     var c = o.plan, cw = c.cw, big = c.big, size = c.size, lh = c.lh, pad = c.pad, y = o.y + c.head, i;
-    if (o.header) for (i = 0; i < 7; i++) p.text(o, o.x + cw * (i + 0.5), o.y + c.head * 0.72, c.u * 0.27, DAYS[i][0], 'center');
+    if (o.header) for (i = 0; i < 7; i++) p.text(o, o.x + cw * (i + 0.5), o.y + c.head * 0.72, c.head * 0.675, DAYS[i][0], 'center');
     c.cells.forEach(function (list, k) {
       if (k && k % 7 === 0) y += c.heights[k / 7 - 1];
       var d = addDays(c.first, k), x = o.x + cw * (k % 7), past = d < c.today, cy = y + big * 0.72;
