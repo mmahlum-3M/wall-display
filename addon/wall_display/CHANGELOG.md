@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- Screens fade or slide from one display to the next. Each display sets how it comes in and how many seconds that takes.
+
 ## 0.8.0
 
 - New font: Atkinson Hyperlegible, made to be easy to read.

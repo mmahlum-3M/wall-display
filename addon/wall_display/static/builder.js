@@ -498,10 +498,14 @@ function settings() {
       i.onchange = () => { if (i.value !== '' && i.checkValidity()) resize(k === 'width' ? +i.value : display.width, k === 'height' ? +i.value : display.height); else i.value = display[k]; };
       return row(label, i);
     }));
+    const kind = display.transition || 'fade', time = h('input', { type: 'number', value: display.seconds || 1, min: 0.1, max: 10, step: 0.1, required: true });
+    time.oninput = () => { if (time.checkValidity()) { display.seconds = +time.value; change('seconds', false); } };
+    const arrive = [row('When the screen changes to this display', select([['fade', 'Fade'], ['black', 'Fade through black'], ['left', 'Slide in from the right'], ['up', 'Slide in from below'], ['none', 'Change at once']], kind,
+      (v) => { display.transition = v; change('transition'); })), kind === 'none' ? null : row('Seconds it takes', time)].filter(Boolean);
     const color = h('input', { type: 'color', value: display.background });
     color.oninput = () => { display.background = color.value; change('bg', false); };
     return panel.replaceChildren(h('h2', { textContent: 'This display' }), row('Name', name),
-      row('Screen shape', select(Object.entries({ [size]: 'Custom', ...SIZES }), size, (v) => { resize(...v.split('x').map(Number)); settings(); })), sides, row('Background', color),
+      row('Screen shape', select(Object.entries({ [size]: 'Custom', ...SIZES }), size, (v) => { resize(...v.split('x').map(Number)); settings(); })), sides, row('Background', color), ...arrive,
       h('div', { className: 'buttons' }, h('button', { textContent: 'Show from a script', onclick: scriptHelp }),
         h('button', { textContent: 'Duplicate', onclick: duplicateDisplay }),
         h('button', { textContent: 'Export', title: 'Save this display as a file', onclick: exportDisplay }),

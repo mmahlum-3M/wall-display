@@ -25,12 +25,13 @@ from urllib.parse import quote, urlsplit
 import aiohttp
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QImageReader, QKeySequence,
-                           QPainter, QPainterPath, QPen, QShortcut, QTransform)
+                           QPainter, QPainterPath, QPen, QPixmap, QShortcut, QTransform)
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.5.0"
+VERSION = "0.9.0"
 STALE_AFTER = 60  # seconds without a connection before sensor values are blanked
+PHOTO_WAIT = 3  # seconds a change of display waits for its first photo
 PHOTO_CACHE = 1024 ** 3
 WEIGHTS = {"light": 300, "regular": 400, "medium": 500, "bold": 700}
 
@@ -368,6 +369,10 @@ class Screen(QWidget):
         self.cmds: list = []
         self.images: dict[str, QImage | None] = {}
         self.cameras: dict[str, dict] = {}
+        self.change: dict | None = None  # the change from one display to another, while it lasts
+        self.dirty = self.missing = False
+        self.moving = QTimer(self, interval=20, timerType=Qt.PreciseTimer)
+        self.moving.timeout.connect(self.update)
         self.at = QTransform()  # display coordinates to window coordinates
         self.timer = QTimer(self, singleShot=True, timerType=Qt.PreciseTimer)
         self.timer.timeout.connect(self.frame)
@@ -415,7 +420,28 @@ class Screen(QWidget):
             return None
         return result
 
+    def redraw(self) -> None:
+        self.dirty = True
+        self.update()
+
+    def begin_change(self, display: dict) -> None:
+        """Keep a picture of the old display, to move from it to the new one."""
+        old, new = (self.display or {}).get("id"), display.get("id")
+        kind = display.get("transition") or "fade"
+        if not old or not new or old == new or kind == "none" or not self.on or not self.isVisible():
+            if old != new:
+                self.end_change()
+            return
+        self.change = {"old": self.grab(), "kind": kind, "asked": time.monotonic(), "start": None, "fresh": None,
+                       "seconds": max(0.1, min(10, float(display.get("seconds") or 1)))}
+        self.moving.start()
+
+    def end_change(self) -> None:
+        self.change = None
+        self.moving.stop()
+
     def show_display(self, display: dict, data: dict) -> None:
+        self.begin_change(display)
         self.display, self.values = display, data
         self.images.clear()
         self.cameras.clear()
@@ -450,14 +476,14 @@ class Screen(QWidget):
                 out = json.loads(result.toString())
                 self.cmds, wait = out["cmds"], out["wait"]
         self.timer.start(max(20, int(wait)))
-        self.update()
+        self.redraw()
 
     def got_photo(self, name: str, image: QImage) -> None:
         if image.isNull():
             QTimer.singleShot(30000, lambda: self.images.pop(name, None))  # try again later
         elif name in self.images:
             self.images[name] = image
-            self.update()
+            self.redraw()
 
     def got_camera(self, entity: str, image: QImage) -> None:
         cam = self.cameras.get(entity)
@@ -465,7 +491,7 @@ class Screen(QWidget):
             cam["busy"] = False
             if not image.isNull():
                 cam["image"], cam["at"] = image, time.monotonic()
-                self.update()
+                self.redraw()
 
     def camera_picture(self, c: dict, scale: float) -> QImage | None:
         cam = self.cameras.setdefault(c["entity"], {"image": None, "at": 0.0, "asked": -1e9, "busy": False})
@@ -481,7 +507,7 @@ class Screen(QWidget):
             self.on, self.brightness = on, brightness
             if self.panel:
                 self.panel.set(on, brightness)
-            self.update()
+            self.redraw()
 
     def show_note(self, text: str) -> None:
         if self.engine:
@@ -495,7 +521,7 @@ class Screen(QWidget):
             self.link.tell("wake")
             return
         back, ok = self.at.inverted()
-        if not ok or not self.engine or event.button() != Qt.LeftButton:
+        if self.change or not ok or not self.engine or event.button() != Qt.LeftButton:
             return
         spot = back.map(event.position())
         result = self.call("tap", *(self.engine.toScriptValue(v) for v in (spot.x(), spot.y(), time.time() * 1000)))
@@ -505,6 +531,7 @@ class Screen(QWidget):
 
     def resizeEvent(self, event) -> None:
         self.images.clear()  # they were scaled for the old size
+        self.end_change()
         super().resizeEvent(event)
 
     def picture(self, c: dict, name: str, scale: float) -> QImage | None:
@@ -518,7 +545,46 @@ class Screen(QWidget):
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
         p.fillRect(self.rect(), Qt.black)
         if not self.on:
-            return
+            self.end_change()
+        elif not self.change or not self.paint_change(p):
+            self.scene(p)
+
+    def paint_change(self, p: QPainter) -> bool:
+        """Draw the change as it is now; False once it is over."""
+        c, now = self.change, time.monotonic()
+        if self.dirty or c["fresh"] is None:
+            # The new display is drawn once and then moved or faded as a picture, which a Pi can keep up with.
+            c["fresh"] = QPixmap(self.size() * self.devicePixelRatioF())
+            c["fresh"].setDevicePixelRatio(self.devicePixelRatioF())
+            c["fresh"].fill(Qt.black)
+            q = QPainter(c["fresh"])
+            q.setRenderHints(p.renderHints())
+            self.scene(q)
+            q.end()
+            self.dirty = False
+        if c["start"] is None and (not self.missing or now - c["asked"] > PHOTO_WAIT):
+            c["start"] = now
+        part = (now - c["start"]) / c["seconds"] if c["start"] is not None else 0
+        if part >= 1:
+            self.end_change()
+            return False
+        if c["kind"] in ("left", "up"):
+            part = part * part * (3 - 2 * part)  # start and stop gently
+            way = QTransform().rotate(self.rotate).map(QPointF(1, 0) if c["kind"] == "left" else QPointF(0, 1))
+            far = QPointF(way.x() * self.width(), way.y() * self.height())
+            p.drawPixmap(far * -part, c["old"])
+            p.drawPixmap(far * (1 - part), c["fresh"])
+        elif c["kind"] == "black":
+            p.setOpacity(abs(1 - 2 * part))
+            p.drawPixmap(0, 0, c["old"] if part < 0.5 else c["fresh"])
+        else:
+            p.drawPixmap(0, 0, c["fresh"])
+            p.setOpacity(1 - part)
+            p.drawPixmap(0, 0, c["old"])
+        return True
+
+    def scene(self, p: QPainter) -> None:
+        self.missing = False
         if not self.engine or not self.display:
             # First start: the drawing code only arrives after linking, so show messages plainly.
             lines = [w["text"] for w in (self.display or {}).get("widgets", []) if w["type"] == "text"]
@@ -607,6 +673,7 @@ class Screen(QWidget):
             self.used |= {c["name"], c["prev"], c["next"]}
             box = QRectF(c["x"], c["y"], c["w"], c["h"])
             now, before = self.picture(c, c["name"], scale), self.picture(c, c["prev"], scale)
+            self.missing = self.missing or now is None
             self.picture(c, c["next"], scale)  # have the next one ready
             p.setOpacity(1)
             p.fillRect(box, Qt.black)

@@ -189,7 +189,7 @@ class App:
         """Send a unit its display with everything it needs."""
         unit = self.store.units[uid]
         display = self.store.displays.get(unit["display"] or "")
-        await self.send(uid, {"type": "show", "display": display, "assets": assets(), "screen": self.screen(unit),
+        await self.send(uid, {"type": "show", "display": display and {**display, "id": unit["display"]}, "assets": assets(), "screen": self.screen(unit),
                               "data": await self.data_for(display) if display else {}})
 
     async def show_display(self, did: str) -> None:
@@ -376,6 +376,7 @@ def check_display(d) -> dict:
     ok = (isinstance(d, dict) and isinstance(d.get("name"), str) and d["name"].strip()
           and all(isinstance(d.get(k), int) and 100 <= d[k] <= 8000 for k in ("width", "height"))
           and isinstance(d.get("widgets"), list)
+          and isinstance(d.get("transition", ""), str) and isinstance(d.get("seconds", 1), (int, float))
           and all(isinstance(w, dict) and isinstance(w.get("type"), str)
                   and all(isinstance(w.get(k), (int, float)) for k in "xywh") for w in d["widgets"]))
     if not ok:

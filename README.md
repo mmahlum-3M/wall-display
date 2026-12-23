@@ -80,6 +80,10 @@ Ctrl-click to select several pieces, and Ctrl+A for all of them. **Array** sprea
 
 A calendar's height follows its events, growing down from its top or up from its bottom, and stops at the edge of the display with "+2 more". **Stop growing at** can stop it sooner, at the middle of the screen or at a line you set. You can also drag the **Stops here** line on the screen. Set **Height** to **Stays as I set it** to turn growing off. Turn on **Hide events once they are over** to clear the day as it goes; all-day events stay until midnight. Other pieces don't move out of its way, so leave room for a busy week.
 
+## Changing from one display to another
+
+Click an empty part of a display to set how it comes in: a fade, a fade through black, a slide, or at once. **Seconds it takes** can be 0.1 to 10. It applies however the change is made: a script, a button, or the list under Screens.
+
 ## Buttons, cameras and conditions
 
 - **Button** needs a touchscreen. A screen can only do what the buttons on its current display do. Use **Ask for a second tap** for locks and garage doors.
