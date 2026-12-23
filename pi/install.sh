@@ -15,7 +15,9 @@ $apt update
 $apt install -y python3-venv libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 fonts-roboto
 $apt install -y wlopm || echo "Without wlopm, an off screen is black but its backlight stays on."
 mkdir -p "$app" "$HOME/.config/autostart"
-[ "$here" = "$app" ] || cp "$here/player.py" "$here/requirements.txt" "$app/"
+cp --remove-destination "$here/../addon/wall_display/player.py" "$here/requirements.txt" "$here/run.sh" "$app/"
+chmod +x "$app/run.sh"
+rm -f "$app/next.py" "$app/trial" "$app/refused"  # left over from an update
 python3 -m venv "$app/.venv"
 "$app/.venv/bin/pip" install --upgrade -r "$app/requirements.txt"
 QT_QPA_PLATFORM=offscreen "$app/.venv/bin/python" -c "
@@ -25,18 +27,11 @@ from PySide6.QtWidgets import QApplication
 QApplication([]); assert QJSEngine().evaluate('6 * 7').toInt() == 42" \
   || { echo "The player can't run on this Pi: its graphics library does not start. Nothing was set to start by itself."; exit 1; }
 
-cat > "$app/run.sh" <<RUN
-#!/bin/bash
-# Starts the player, and starts it again if it stops with an error.
-export QT_QPA_PLATFORM="wayland;xcb" WALL_DISPLAY_RESTARTS=1
-until "$app/.venv/bin/python" "$app/player.py" --server "$server" --rotate "$rotate"; do sleep 5; done
-RUN
-chmod +x "$app/run.sh"
 cat > "$HOME/.config/autostart/wall-display.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=Wall Display
-Exec=systemd-cat -t wall-display $app/run.sh
+Exec=systemd-cat -t wall-display $app/run.sh $server $rotate
 DESK
 sudo raspi-config nonint do_blanking 1 || echo "Turn off screen blanking yourself, in the Pi's settings."
 sudo raspi-config nonint do_boot_behaviour B4 || echo "Turn on automatic sign-in to the desktop yourself, in the Pi's settings."

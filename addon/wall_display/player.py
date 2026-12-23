@@ -29,7 +29,11 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.9.0"
+VERSION = "0.12.0"
+APP = Path(__file__).resolve()
+TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
+TRIAL_SECONDS = 20  # how long a new version must work before it is kept
+REFUSED_FOR = 24 * 3600  # seconds before a version that failed is tried again
 STALE_AFTER = 60  # seconds without a connection before sensor values are blanked
 PHOTO_WAIT = 3  # seconds a change of display waits for its first photo
 PHOTO_CACHE = 1024 ** 3
@@ -183,6 +187,7 @@ class Link(QObject):
                 self.show.emit(m["display"], m["data"])
             else:
                 self.notice.emit(message("Linked", "Choose a display for this screen", "in Home Assistant"))
+            await self.update(m.get("player"))
         elif m["type"] == "data":
             self.data.emit(m["data"])
         elif m["type"] == "states":
@@ -256,6 +261,30 @@ class Link(QObject):
                 print(f"{entity}: {err}", flush=True)
             self.camera.emit(entity, image)
         asyncio.run_coroutine_threadsafe(load(), self.loop)
+
+    async def update(self, sha: str | None) -> None:
+        """Fetch the player that belongs to this version of the add-on, for run.sh to try out."""
+        if not sha or not os.environ.get("WALL_DISPLAY_RESTARTS") or TRIAL.exists() \
+                or hashlib.sha256(APP.read_bytes()).hexdigest() == sha:
+            return
+        refused = APP.with_name("refused")
+        try:
+            if refused.read_text().strip() == sha and 0 <= time.time() - refused.stat().st_mtime < REFUSED_FOR:
+                return
+        except OSError:
+            pass
+        try:
+            async with self.http.get(f"{self.base}/player.py", timeout=aiohttp.ClientTimeout(total=60)) as r:
+                r.raise_for_status()
+                content = await r.read()
+            if hashlib.sha256(content).hexdigest() != sha:
+                raise ValueError("the download is damaged")
+            await asyncio.to_thread(write, APP.with_name("next.py"), content)
+        except (aiohttp.ClientError, OSError, asyncio.TimeoutError, ValueError) as err:
+            print(f"Update: {err}", flush=True)  # tried again at the next connection or change of display
+            return
+        print("Update: restarting with the new version", flush=True)
+        self.restart.emit()
 
     async def get_assets(self, wanted: dict[str, str]) -> None:
         for name, sha in wanted.items():
@@ -378,7 +407,7 @@ class Screen(QWidget):
         self.images: dict[str, QImage | None] = {}
         self.cameras: dict[str, dict] = {}
         self.change: dict | None = None  # the change from one display to another, while it lasts
-        self.dirty = self.missing = False
+        self.dirty = self.missing = self.painted = False
         self.moving = QTimer(self, interval=20, timerType=Qt.PreciseTimer)
         self.moving.timeout.connect(self.update)
         self.at = QTransform()  # display coordinates to window coordinates
@@ -558,6 +587,7 @@ class Screen(QWidget):
         return self.images[name]
 
     def paintEvent(self, _event) -> None:
+        self.painted = False
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
         p.fillRect(self.rect(), Qt.black)
@@ -565,6 +595,13 @@ class Screen(QWidget):
             self.end_change()
         elif not self.change or not self.paint_change(p):
             self.scene(p)
+        self.painted = True
+
+    def works(self) -> bool:
+        """Whether this version can draw and reach Home Assistant, also while the monitor sleeps."""
+        self.painted = False
+        self.grab()
+        return self.painted and self.link.ws is not None
 
     def paint_change(self, p: QPainter) -> bool:
         """Draw the change as it is now; False once it is over."""
@@ -732,6 +769,15 @@ def main() -> int:
     if os.environ.get("WALL_DISPLAY_RESTARTS"):  # set by run.sh, which starts the player again
         link.facts["can_restart"] = True
         link.restart.connect(lambda: app.exit(3))
+    if TRIAL.exists():
+        def judge() -> None:
+            if screen.works():
+                TRIAL.unlink(missing_ok=True)
+                checking.stop()
+                print("Update: the new version works", flush=True)
+        checking = QTimer(screen, interval=TRIAL_SECONDS * 1000)
+        checking.timeout.connect(judge)
+        checking.start()
     QShortcut(QKeySequence("Esc"), screen, activated=app.quit)
     if args.window:
         height = int(app.primaryScreen().availableGeometry().height() * 0.85)

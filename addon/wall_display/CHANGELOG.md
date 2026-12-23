@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Raspberry Pi screens update themselves when you update this add-on, and go back to the version they had if the new one doesn't work.
+
 ## 0.11.0
 
 - Camera pop-ups: show a camera over the display when someone rings the doorbell or a person is seen. Set them up under Pop-ups in the builder.
