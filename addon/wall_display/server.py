@@ -21,7 +21,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from ha import HomeAssistant, SampleHome
-from screens_facts import FACTS
+from screens_facts import FACTS, TRANSITIONS
 
 log = logging.getLogger("wall_display")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -157,6 +157,15 @@ class App:
         self.store.save()
         self.spawn(self.send(uid, {"type": "screen", **self.screen(unit)}))
 
+    def set_transition(self, uid: str, kind: str | None = None, seconds: float | None = None) -> None:
+        """How this screen changes display from now on. "" and 0 leave it to the display that comes in."""
+        unit = self.store.units[uid]
+        if kind is not None:
+            unit["transition"] = kind
+        if seconds is not None:
+            unit["seconds"] = round(max(0.1, min(10, seconds)), 1) if seconds > 0 else 0
+        self.store.save()
+
     @staticmethod
     def screen(unit: dict) -> dict:
         return {"on": unit.get("on", True), "brightness": unit.get("brightness", 100)}
@@ -189,7 +198,8 @@ class App:
         """Send a unit its display with everything it needs."""
         unit = self.store.units[uid]
         display = self.store.displays.get(unit["display"] or "")
-        await self.send(uid, {"type": "show", "display": display and {**display, "id": unit["display"]}, "assets": assets(), "screen": self.screen(unit),
+        own = {k: unit[k] for k in ("transition", "seconds") if unit.get(k)}
+        await self.send(uid, {"type": "show", "display": display and {**display, **own, "id": unit["display"]}, "assets": assets(), "screen": self.screen(unit),
                               "data": await self.data_for(display) if display else {}})
 
     async def show_display(self, did: str) -> None:
@@ -349,7 +359,8 @@ async def index(_request):
 @routes.get("/api/state")
 async def state(request):
     a = request.app[APP]
-    units = [{"id": u, "name": v["name"], "display": v["display"], "online": u in a.sockets, **a.screen(v)}
+    units = [{"id": u, "name": v["name"], "display": v["display"], "online": u in a.sockets, **a.screen(v),
+              "transition": v.get("transition", ""), "seconds": v.get("seconds", 0)}
              for u, v in a.store.units.items()]
     pending = [{"id": u, "code": v["code"]} for u, v in a.pending.items() if u in a.sockets]
     return web.json_response({"displays": a.store.displays, "units": units, "pending": pending,
@@ -435,6 +446,12 @@ async def update_unit(request):
         unit["display"] = body["display"]
     if isinstance(body.get("on"), bool) or isinstance(body.get("brightness"), int):
         a.set_screen(uid, body.get("on"), body.get("brightness"))
+        return web.json_response({})
+    kind, seconds = body.get("transition"), body.get("seconds")
+    if kind is not None or seconds is not None:
+        if kind not in (None, *TRANSITIONS) or not isinstance(seconds, (int, float, type(None))):
+            raise web.HTTPBadRequest(text="No such transition.")
+        a.set_transition(uid, kind, seconds)
         return web.json_response({})
     a.store.save()
     a.spawn(a.show(uid))

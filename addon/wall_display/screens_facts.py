@@ -8,3 +8,7 @@ FACTS = {
     "resolution": ("Resolution", {"icon": "mdi:monitor-screenshot"}),
     "started": ("Started", {"device_class": "timestamp"}),
 }
+
+# How a screen changes to its next display. The first leaves it to that display.
+TRANSITIONS = {"": "Set by the display", "fade": "Fade", "black": "Fade through black", "left": "Slide in from the right",
+               "up": "Slide in from below", "none": "Change at once"}

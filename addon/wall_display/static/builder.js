@@ -386,6 +386,7 @@ $('palette').append(...Object.entries(WD.TYPES).map(([type, t]) => {
 
 // ---- Settings panel
 function row(label, input) { return h('label', { className: 'row' }, h('span', { textContent: label }), input); }
+const TRANSITIONS = [['fade', 'Fade'], ['black', 'Fade through black'], ['left', 'Slide in from the right'], ['up', 'Slide in from below'], ['none', 'Change at once']];
 function select(options, value, onchange) {
   if (!options.some(([v]) => v === value)) options = [[value, value ? `${value} (missing)` : 'Choose...'], ...options];
   const s = h('select', {}, ...options.map(([v, t]) => h('option', { value: v, textContent: t })));
@@ -500,7 +501,7 @@ function settings() {
     }));
     const kind = display.transition || 'fade', time = h('input', { type: 'number', value: display.seconds || 1, min: 0.1, max: 10, step: 0.1, required: true });
     time.oninput = () => { if (time.checkValidity()) { display.seconds = +time.value; change('seconds', false); } };
-    const arrive = [row('When the screen changes to this display', select([['fade', 'Fade'], ['black', 'Fade through black'], ['left', 'Slide in from the right'], ['up', 'Slide in from below'], ['none', 'Change at once']], kind,
+    const arrive = [row('When the screen changes to this display', select(TRANSITIONS, kind,
       (v) => { display.transition = v; change('transition'); })), kind === 'none' ? null : row('Seconds it takes', time)].filter(Boolean);
     const color = h('input', { type: 'color', value: display.background });
     color.oninput = () => { display.background = color.value; change('bg', false); };
@@ -693,6 +694,13 @@ function scriptHelp() {
 }
 
 // ---- Screens (linked units)
+function transition(u) {
+  const set = attempt(async (body) => { document.activeElement.blur(); await api('units/' + u.id, 'POST', body); await poll(); });
+  const time = h('input', { type: 'number', value: u.seconds, min: 0, max: 10, step: 0.1, required: true });
+  time.onchange = () => { if (time.checkValidity()) set({ seconds: +time.value }); };
+  return h('div', {}, row('Transition', select([['', 'Set by the display'], ...TRANSITIONS], u.transition, (v) => set({ transition: v }))),
+    u.transition === 'none' ? '' : row('Transition seconds (0: set by the display)', time));
+}
 function power(u) {
   const set = attempt(async (body) => { document.activeElement.blur(); await api('units/' + u.id, 'POST', body); await poll(); });
   const on = h('input', { type: 'checkbox', checked: u.on });
@@ -704,7 +712,7 @@ function power(u) {
 let unitsShown = '';
 function units() {
   const now = json([server.devices, server.units, server.pending, Object.entries(server.displays).map(([k, d]) => [k, d.name])]);
-  if (now === unitsShown || $('units').contains(document.activeElement) && document.activeElement.matches('select, input[type=range]')) return;
+  if (now === unitsShown || $('units').contains(document.activeElement) && document.activeElement.matches('select, input[type=range], input[type=number]')) return;
   unitsShown = now;
   const options = [['', 'Nothing'], ...Object.entries(server.displays).map(([k, d]) => [k, d.name])];
   const act = (fn) => attempt(async () => { await fn(); await poll(); });
@@ -717,7 +725,7 @@ function units() {
       }) })))),
     ...server.units.map((u) => h('div', { className: 'card' }, h('strong', { textContent: u.name }), h('small', { textContent: u.online ? 'Connected' : 'Not connected' }),
       select(options, u.display || '', (v) => act(() => { document.activeElement.blur(); return api('units/' + u.id, 'POST', { display: v || null }); })()),
-      power(u), h('div', { className: 'buttons' },
+      power(u), transition(u), h('div', { className: 'buttons' },
         h('button', { textContent: 'Rename', onclick: act(async () => { const name = await ask('New name. Scripts that use the old name need changing too.', { value: u.name, ok: 'Rename' }); if (name && name !== u.name) await api('units/' + u.id, 'POST', { name }); }) }),
         h('button', { textContent: 'Unlink', className: 'danger', onclick: act(async () => { if (await ask(`Unlink "${u.name}"?`, { ok: 'Unlink', danger: true })) await api('units/' + u.id, 'DELETE'); }) })))),
     ...(server.devices === false && server.units.length ? [h('p', { className: 'hint', textContent: 'Set up MQTT in Home Assistant to control screens from automations.' })] : []),

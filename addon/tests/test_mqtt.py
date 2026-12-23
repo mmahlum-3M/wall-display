@@ -68,7 +68,16 @@ async def check():
         t.assertEqual(sent[-1], {"type": "screen", "on": False, "brightness": 100})
         await ha.publish(f"{top}/brightness/set", "40")
         await until(lambda: seen[f"{top}/brightness"] == "40", "dimmed")
-        for bad in (("display", "No such"), ("brightness", "loud"), ("screen", "maybe"), ("other", "1")):
+        t.assertEqual((seen[f"{top}/transition"], seen[f"{top}/transition_time"]), ("Set by the display", "0"))
+        await ha.publish(f"{top}/transition/set", "Slide in from below")
+        await ha.publish(f"{top}/transition_time/set", "2.5")
+        await ha.publish(f"{top}/display/set", "Day")  # right after, as a script would
+        await until(lambda: seen[f"{top}/display"] == "Day" and seen[f"{top}/transition_time"] == "2.5", "transition set")
+        t.assertEqual(seen[f"{top}/transition"], "Slide in from below")
+        shown = [m["display"] for m in sent if m["type"] == "show"][-1]
+        t.assertEqual((shown["name"], shown["transition"], shown["seconds"]), ("Day", "up", 2.5))
+        t.assertNotIn("transition", app.store.displays["day00001"], "the display itself is unchanged")
+        for bad in (("transition", "Explode"), ("transition_time", "soon"), ("display", "No such"), ("brightness", "loud"), ("screen", "maybe"), ("other", "1")):
             await ha.publish(f"{top}/{bad[0]}/set", bad[1])
 
         app.heard(UID, {"type": "wake"})

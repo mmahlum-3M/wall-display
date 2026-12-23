@@ -9,7 +9,7 @@ import os
 import aiohttp
 import aiomqtt
 
-from screens_facts import FACTS
+from screens_facts import FACTS, TRANSITIONS
 
 log = logging.getLogger("mqtt")
 BASE = "wall_display"
@@ -64,6 +64,10 @@ class Screens:
             entity("switch", "screen", "Screen", "ON" if unit.get("on", True) else "OFF", command=True, icon="mdi:monitor")
             entity("number", "brightness", "Brightness", unit.get("brightness", 100), command=True, min=5, max=100,
                    step=1, unit_of_measurement="%", icon="mdi:brightness-6")
+            entity("select", "transition", "Transition", TRANSITIONS[unit.get("transition", "")], command=True,
+                   options=list(TRANSITIONS.values()), icon="mdi:transition", entity_category="config")
+            entity("number", "transition_time", "Transition time", unit.get("seconds", 0), command=True, min=0, max=10,
+                   step=0.1, mode="box", unit_of_measurement="s", icon="mdi:timer-outline", entity_category="config")
             entity("binary_sensor", "connected", "Connected", "ON" if online else "OFF",
                    device_class="connectivity", entity_category="diagnostic")
             if info.get("touched"):
@@ -116,6 +120,13 @@ class Screens:
             app.set_screen(uid, on=value == "ON")
         elif what == "brightness":
             app.set_screen(uid, brightness=round(float(value)))
+        elif what == "transition":
+            kind = next((k for k, name in TRANSITIONS.items() if name == value), None)
+            if kind is None:
+                raise ValueError(f'no transition named "{value}"')
+            app.set_transition(uid, kind=kind)
+        elif what == "transition_time":
+            app.set_transition(uid, seconds=float(value))
         elif what == "restart":
             app.spawn(app.send(uid, {"type": "restart"}))
         else:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Each screen has Transition and Transition time controls in Home Assistant and under Screens. They override what the displays set, so a script can choose how a change looks.
+
 ## 0.9.0
 
 - Screens fade or slide from one display to the next. Each display sets how it comes in and how many seconds that takes.

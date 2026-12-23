@@ -43,6 +43,8 @@ With MQTT set up in Home Assistant, every linked screen is a device under the MQ
 | `select.kitchen_display` | Choose the display |
 | `switch.kitchen_screen` | Turn the screen on or off. A touch also turns it on. |
 | `number.kitchen_brightness` | Brightness, 5 to 100% |
+| `select.kitchen_transition` | How the screen changes display: fade, slide and so on, or "Set by the display" |
+| `number.kitchen_transition_time` | Seconds a change takes, up to 10. 0 leaves it to the display. |
 | `binary_sensor.kitchen_connected` | Whether the screen is connected |
 | `sensor.kitchen_last_touched` | When it was last touched |
 
@@ -82,7 +84,7 @@ A calendar's height follows its events, growing down from its top or up from its
 
 ## Changing from one display to another
 
-Click an empty part of a display to set how it comes in: a fade, a fade through black, a slide, or at once. **Seconds it takes** can be 0.1 to 10. It applies however the change is made: a script, a button, or the list under Screens.
+Click an empty part of a display to set how it comes in: a fade, a fade through black, a slide, or at once. **Seconds it takes** can be 0.1 to 10. It applies however the change is made: a script, a button, or the list under Screens. A screen can override it with its own **Transition** settings, under Screens or from Home Assistant. Set them before you change the display.
 
 ## Buttons, cameras and conditions
 
