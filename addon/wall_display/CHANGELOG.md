@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Calendars can hide each event once it is over.
+
 ## 0.3.0
 
 - First version for Home Assistant.

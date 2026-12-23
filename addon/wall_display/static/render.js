@@ -79,6 +79,7 @@ var WD = (function () {
     calendar: { name: 'Calendar', w: 1, h: 0.48, props: [
       { key: 'entities', label: 'Calendars', type: 'entities', domain: 'calendar', colored: true, value: [] },
       { key: 'weeks', label: 'Weeks', type: 'number', value: 2, min: 1, max: 6 },
+      { key: 'hidePast', label: 'Hide events once they are over', type: 'bool', value: false },
       { key: 'resize', label: 'Height', type: 'select', value: 'down', options: [
         ['down', 'Follows events, grows down'], ['up', 'Follows events, grows up'], ['fixed', 'Stays as I set it']] },
       { key: 'textSize', label: 'Event text size %', type: 'number', value: 100, min: 50, max: 250 },
@@ -479,7 +480,7 @@ var WD = (function () {
     return sunState ? sunState.state === 'below_horizon' : now.getHours() < 6 || now.getHours() >= 20;
   }
 
-  function eventsByDay(o, data, first, days) {
+  function eventsByDay(o, data, first, days, now) {
     var out = [], i;
     for (i = 0; i < days; i++) out.push([]);
     o.entities.forEach(function (c) {
@@ -487,6 +488,7 @@ var WD = (function () {
         var allDay = !!e.start.date;
         var from = allDay ? localDate(e.start.date) : new Date(e.start.dateTime);
         var to = allDay ? localDate(e.end.date) : new Date(e.end.dateTime);
+        if (o.hidePast && !allDay && Math.max(from, to) <= now) return; // all-day events stay all day
         for (var k = 0; k < days; k++) {
           var day = addDays(first, k), next = addDays(first, k + 1);
           if (from < next && (to > day || (from >= day && to <= from))) {
@@ -506,7 +508,7 @@ var WD = (function () {
   // keep the height that was set.
   function planCalendar(p, o, data, now, limit, screen) {
     var weeks = Math.max(1, Math.min(6, +o.weeks || 2)), cw = o.w / 7, today = addDays(now, 0);
-    var first = addDays(today, -today.getDay()), days = eventsByDay(o, data, first, weeks * 7);
+    var first = addDays(today, -today.getDay()), days = eventsByDay(o, data, first, weeks * 7, now);
     // Text follows the cells when the height is set, otherwise the screen.
     var u = Math.min(cw, limit ? screen * 0.16 : o.h / weeks * 0.7), i;
     var head = o.header ? u * 0.4 : 0, big = u * 0.48, size = u * 0.115 * Math.max(50, Math.min(250, +o.textSize || 100)) / 100;
