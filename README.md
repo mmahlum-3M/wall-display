@@ -1,0 +1,69 @@
+# Wall Display
+
+Build displays by drag and drop inside Home Assistant and show them on linked screens.
+
+- `addon/wall_display`: Home Assistant add-on (newer versions call these apps). It holds the builder, stores your displays and feeds the screens.
+- `pi`: the player for each screen. A native Qt program, no browser.
+- `emulator`: runs all of it on a Windows computer, for building and testing displays.
+
+## Emulator (Windows)
+
+Double-click `emulator/Start Emulator.bat`. It needs Python from python.org and sets itself up on the first run. A window opens with the emulated screen, and the builder opens in your browser.
+
+- **Screen** picks the shape of the emulated screen. Click it to act out a touch.
+- **Change a sample sensor** tries out conditions, door states and buttons.
+- **Act out a lost connection** shows what the Pi does when Home Assistant is down.
+- **Change data source** switches to your own Home Assistant, with a long-lived access token from an administrator account. The token is saved unencrypted in `.wall-display-emulator` in your user folder. Buttons then switch real things, and photos still come from this computer.
+
+Sample data and your own Home Assistant each keep their own displays. To move a display, use **Export** in one builder and **Import** in the other.
+
+## 1. Home Assistant
+
+1. In the add-on store, open the menu, choose **Repositories** and add `https://github.com/mmahlum-3M/wall-display`.
+2. Install **Wall Display** and start it. The first install builds the add-on and can take a few minutes.
+3. Turn on **Show in sidebar** and open it.
+
+No access token is needed. Photos come from folders in Home Assistant's media library.
+
+## 2. Raspberry Pi
+
+Use a second SD card with Raspberry Pi OS (64-bit, with desktop), signing in automatically. Copy the `pi` folder over, then:
+
+    bash install.sh <Home Assistant address> 0
+    sudo reboot
+
+The last number turns the picture: 0 for a horizontal screen, 90 or 270 for a vertical one, 180 for upside down. The screen shows a six-digit code. In the builder, under **Screens**, check that the code matches and choose **Link**. Then pick a display for it.
+
+## 3. Switch displays from a script
+
+    - event: wall_display_show
+      event_data:
+        display: "Late night"
+        unit: "Kitchen"
+
+Leave out `unit` to change every screen. **Show from a script** in the builder gives this with your names filled in, and tells you what happened with the last request.
+
+## Placing pieces
+
+Pieces snap to the edges and center of the display and to each other. A green line marks the center of the display, a pink one anything else. **Snap** and **Grid** are at the top; hold Alt while dragging to place freely. **Align on display**, in each piece's settings, moves it exactly to an edge or the center.
+
+A calendar's height follows its events, growing down from its top or up from its bottom, and stops at the edge of the display with "+2 more". Set **Height** to **Stays as I set it** to turn that off. Other pieces don't move out of its way, so leave room for a busy week.
+
+## Buttons, cameras and conditions
+
+- **Button** needs a touchscreen. A screen can only do what the buttons on its current display do. Use **Ask for a second tap** for locks and garage doors.
+- **Camera** shows a new still picture every few seconds, not live video.
+- **Conditions**, at the bottom of every piece's settings, change its color, hide it or show it depending on any entity. If the entity has no value, only "unavailable or unknown" is true.
+
+## If the connection drops
+
+The screen keeps its last display, clock, calendar and photos. After a minute, sensor values change to `--` and doors to Unknown, so an old "Closed" is never shown as current.
+
+## Fonts
+
+Put `.ttf` files in `addon/wall_display/static/fonts`, named like `Oswald-Light.ttf` (Light, Regular, Medium or Bold), and rebuild the add-on. They appear in the builder and are sent to the screens.
+
+## Tests
+
+    python addon/tests/test_ha.py
+    node addon/tests/calendar.test.js

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wall Display</title>
+<link rel="stylesheet" href="static/builder.css">
+</head>
+<body>
+<header>
+  <select id="pick" aria-label="Display"></select>
+  <button id="new">New display</button>
+  <button id="import" title="Open an exported display">Import</button>
+  <input type="file" id="file" accept=".json" hidden>
+  <span class="grow"></span>
+  <label class="tool" title="Snap to edges, centers and other pieces. Hold Alt while dragging to turn it off for a moment."><input type="checkbox" id="snap"> Snap</label>
+  <label class="tool">Grid <select id="grid"><option value="0">Off</option><option value="10">10</option><option value="20">20</option><option value="40">40</option><option value="60">60</option></select></label>
+  <span id="status" role="status"></span>
+  <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+  <button id="save" class="primary" title="Save (Ctrl+S)">Save</button>
+</header>
+<main>
+  <aside id="left">
+    <h2>Add to display</h2>
+    <p class="hint">Drag onto the screen, or click.</p>
+    <div id="palette"></div>
+    <h2>Screens</h2>
+    <div id="units"></div>
+  </aside>
+  <section id="work"><div id="stage"><canvas id="canvas"></canvas><div id="overlay"></div></div>
+    <div id="empty" hidden><h1>No displays yet</h1><p>Make one, drag pieces onto it, then choose it for a screen.</p>
+      <button class="primary" id="first">New display</button></div></section>
+  <aside id="right"></aside>
+</main>
+<dialog id="dialog"></dialog>
+<script src="static/render.js"></script>
+<script src="static/builder.js"></script>
+</body>
+</html>

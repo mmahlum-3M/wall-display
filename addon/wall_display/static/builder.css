@@ -1,0 +1,56 @@
+:root { color-scheme: dark; --bg: #14181c; --panel: #1d2329; --line: #323b44; --text: #e4e9ee; --dim: #9aa7b3; --accent: #5aa9f0; --warn: #ffb067; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.grow { flex: 1; }
+#status { color: var(--dim); }
+#status.warn { color: var(--warn); }
+main { flex: 1; display: flex; min-height: 0; }
+aside { width: 250px; padding: 12px; background: var(--panel); overflow-y: auto; flex: none; }
+#left { border-right: 1px solid var(--line); }
+#right { border-left: 1px solid var(--line); width: 290px; }
+h1 { font-size: 20px; } h2 { font-size: 14px; margin: 16px 0 6px; } h2:first-child { margin-top: 0; }
+.hint { color: var(--dim); margin: 0 0 8px; font-size: 13px; }
+button, select, input { font: inherit; color: inherit; background: #2a323a; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; min-width: 0; }
+button { cursor: pointer; } button:hover:not(:disabled) { background: #35404a; } button:disabled { opacity: .45; cursor: default; }
+button.primary { background: #1f6fb5; border-color: #1f6fb5; color: #fff; } button.primary:hover:not(:disabled) { background: #2a80ca; }
+button.danger { color: #ff9c94; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#palette button { cursor: grab; touch-action: none; padding: 9px 6px; }
+#work { flex: 1; min-width: 0; position: relative; overflow: hidden; display: grid; place-items: center; }
+#empty { text-align: center; position: absolute; }
+#stage { position: relative; box-shadow: 0 0 0 1px var(--line); }
+canvas { display: block; width: 100%; height: 100%; }
+#overlay { position: absolute; inset: 0; touch-action: none; }
+.item { position: absolute; cursor: move; outline: 1px dashed transparent; }
+.item:hover { outline-color: #ffffff88; }
+.item.on { outline: 2px solid var(--accent); }
+.item i { position: absolute; width: 12px; height: 12px; background: #fff; border: 2px solid var(--accent); border-radius: 3px; display: none; }
+.item.on i { display: block; }
+.item.auto i[data-dy='0'], .item.auto i[data-dy='1'] { display: none; } /* its height is automatic */
+.guide { position: absolute; background: #ff4f9a; pointer-events: none; z-index: 2; box-shadow: 0 0 0 .5px #000; }
+.guide.center { background: #37e0c8; }
+.tool { display: flex; gap: 6px; align-items: center; }
+.align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.align button { padding: 6px 4px; }
+.align .wide { grid-column: 1 / -1; }
+.ghost { position: fixed; pointer-events: none; padding: 8px 12px; background: var(--accent); color: #06223b; border-radius: 6px; z-index: 9; transform: translate(-50%, -50%); }
+label.row { display: block; margin: 0 0 10px; } label.row > span { display: block; color: var(--dim); font-size: 13px; margin-bottom: 3px; }
+label.row input, label.row select { width: 100%; }
+label.check { display: flex; gap: 8px; margin: 0 0 10px; align-items: center; }
+input[type=color] { padding: 2px; height: 34px; }
+.pos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.buttons { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.card.wait { border-color: var(--warn); }
+.card strong { display: block; } .card small { color: var(--dim); }
+.card select { width: 100%; margin: 6px 0; }
+.code { font: 600 22px ui-monospace, monospace; letter-spacing: 3px; }
+.entry { display: flex; gap: 4px; margin-bottom: 6px; } .entry > :first-child { flex: 1; } .entry input[type=color] { width: 36px; }
+.entry button { padding: 4px 8px; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; width: min(480px, 92vw); }
+dialog::backdrop { background: #000a; }
+pre { background: #0f1316; padding: 10px; border-radius: 6px; overflow-x: auto; user-select: all; }
+@media (max-width: 900px) { aside { width: 180px; } #right { width: 220px; } }

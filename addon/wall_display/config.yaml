@@ -1,0 +1,19 @@
+name: Wall Display
+version: "0.3.0"
+slug: wall_display
+description: Build wall displays by drag and drop and show them on linked screens
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_title: Wall Display
+panel_icon: mdi:monitor-dashboard
+homeassistant_api: true
+ports:
+  8100/tcp: 8100
+ports_description:
+  8100/tcp: Linked display units connect here
+map:
+  - type: media
+    read_only: true

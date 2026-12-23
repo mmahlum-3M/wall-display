@@ -1,0 +1,531 @@
+"""Wall Display player: shows the display chosen for this screen in Home Assistant.
+
+    python player.py --server 192.168.1.10            full screen
+    python player.py --server localhost --window      in a window
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import secrets
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+import aiohttp
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QImageReader, QKeySequence,
+                           QPainter, QPainterPath, QPen, QShortcut, QTransform)
+from PySide6.QtQml import QJSEngine
+from PySide6.QtWidgets import QApplication, QWidget
+
+STALE_AFTER = 60  # seconds without a connection before sensor values are blanked
+PHOTO_CACHE = 1024 ** 3
+WEIGHTS = {"light": 300, "regular": 400, "medium": 500, "bold": 700}
+
+
+def write(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(content)
+    tmp.replace(path)
+
+
+def message(*lines: str) -> dict:
+    """A plain display for the player's own messages."""
+    return {"width": 1080, "height": 1920, "widgets": [
+        {"type": "text", "text": t, "x": 90, "y": 800 + i * 110, "w": 900, "h": 90 if i == 0 else 40,
+         "color": "#96BCEF"} for i, t in enumerate(lines)]}
+
+
+class Link(QObject):
+    """Talks to the add-on in its own thread, so a slow network never freezes the clock."""
+
+    show = Signal(object, object)  # display or None, data
+    data = Signal(object)
+    states = Signal(object)
+    notice = Signal(object)
+    online = Signal(bool)
+    photo = Signal(str, QImage)
+    camera = Signal(str, QImage)
+    note = Signal(str)
+
+    def __init__(self, server: str, home: Path):
+        super().__init__()
+        self.home = home
+        self.base = f"http://{server if ':' in server else server + ':8100'}"
+        path = home / "unit.json"
+        if path.exists():
+            unit = json.loads(path.read_text())
+        else:
+            unit = {"id": secrets.token_hex(8), "token": secrets.token_urlsafe(32)}
+            write(path, json.dumps(unit).encode())
+            os.chmod(path, 0o600)
+        self.headers = {"X-Unit": unit["id"], "X-Token": unit["token"]}
+        self.loop = asyncio.new_event_loop()
+        self.ws: aiohttp.ClientWebSocketResponse | None = None
+        self.paused = False  # used by the emulator to act out a lost connection
+
+    def start(self) -> None:
+        threading.Thread(target=self.loop.run_until_complete, args=(self.run(),), daemon=True).start()
+
+    async def run(self) -> None:
+        self.gate = asyncio.Semaphore(2)
+        self.busy: dict[str, asyncio.Lock] = {}  # one download per photo at a time
+        timeout = aiohttp.ClientTimeout(total=None, connect=10, sock_connect=10)
+        async with aiohttp.ClientSession(headers=self.headers, timeout=timeout) as self.http:
+            while True:
+                while self.paused:
+                    await asyncio.sleep(0.3)
+                try:
+                    async with self.http.ws_connect(self.base + "/ws", heartbeat=20, max_msg_size=0) as ws:
+                        self.ws = ws
+                        self.online.emit(True)
+                        async for msg in ws:
+                            if msg.type == aiohttp.WSMsgType.TEXT:
+                                await self.handle(msg.json())
+                except (aiohttp.ClientError, OSError, asyncio.TimeoutError, ValueError) as err:
+                    print(f"Connection: {err}", flush=True)
+                self.ws = None
+                self.online.emit(False)
+                await asyncio.sleep(0 if self.paused else 5)
+
+    async def handle(self, m: dict) -> None:
+        if m["type"] == "pending":
+            self.notice.emit(message(m["code"], "Link this screen in Home Assistant,", "under Wall Display"))
+        elif m["type"] == "show":
+            await self.get_assets(m["assets"])
+            if m["display"]:
+                write(self.home / "show.json", json.dumps({"display": m["display"], "data": m["data"]}).encode())
+                self.show.emit(m["display"], m["data"])
+            else:
+                self.notice.emit(message("Linked", "Choose a display for this screen", "in Home Assistant"))
+        elif m["type"] == "data":
+            self.data.emit(m["data"])
+        elif m["type"] == "states":
+            self.states.emit(m["states"])
+        elif m["type"] == "note":
+            self.note.emit(m["text"])
+
+    def pause(self, on: bool) -> None:
+        async def apply():
+            self.paused = on
+            if on and self.ws:
+                await self.ws.close()
+        asyncio.run_coroutine_threadsafe(apply(), self.loop)
+
+    def tap(self, wanted: dict) -> None:
+        async def send():
+            try:
+                if not self.ws:
+                    raise ConnectionError
+                await self.ws.send_json({"type": "tap", **wanted})
+            except (ConnectionError, RuntimeError):
+                self.note.emit("Not connected to Home Assistant")
+        asyncio.run_coroutine_threadsafe(send(), self.loop)
+
+    def want_camera(self, entity: str, size: QSize, fit: str) -> None:
+        async def load():
+            image = QImage()
+            try:
+                if not self.paused:
+                    async with self.http.get(f"{self.base}/camera/{quote(entity)}",
+                                             timeout=aiohttp.ClientTimeout(total=25)) as r:
+                        r.raise_for_status()
+                        content = await r.read()
+                    image = await asyncio.to_thread(self.decode, content, size, fit)
+            except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as err:
+                print(f"{entity}: {err}", flush=True)
+            self.camera.emit(entity, image)
+        asyncio.run_coroutine_threadsafe(load(), self.loop)
+
+    async def get_assets(self, wanted: dict[str, str]) -> None:
+        for name, sha in wanted.items():
+            path = self.home / "assets" / name
+            if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == sha:
+                continue
+            async with self.http.get(f"{self.base}/asset/{quote(name)}") as r:
+                r.raise_for_status()
+                write(path, await r.read())
+
+    # Photos: from the disk cache if possible, scaled here rather than in the drawing thread
+    def want(self, name: str, size: QSize, fit: str) -> None:
+        asyncio.run_coroutine_threadsafe(self.load(name, size, fit), self.loop)
+
+    async def load(self, name: str, size: QSize, fit: str) -> None:
+        path = self.home / "photos" / (hashlib.sha256(name.encode()).hexdigest() + Path(name).suffix)
+        image = QImage()
+        try:
+            async with self.busy.setdefault(name, asyncio.Lock()), self.gate:
+                if not path.exists():
+                    async with self.http.get(f"{self.base}/photo/{quote(name)}",
+                                             timeout=aiohttp.ClientTimeout(total=120)) as r:
+                        r.raise_for_status()
+                        content = await r.read()
+                    await asyncio.to_thread(write, path, content)
+                    await asyncio.to_thread(self.trim)
+                image = await asyncio.to_thread(self.decode, path, size, fit)
+        except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as err:
+            print(f"Photo {name}: {err}", flush=True)
+        self.photo.emit(name, image)
+
+    @staticmethod
+    def decode(source: Path | bytes, size: QSize, fit: str) -> QImage:
+        if isinstance(source, bytes):
+            buffer = QBuffer()
+            buffer.setData(source)
+            buffer.open(QIODevice.ReadOnly)
+            reader = QImageReader(buffer)
+        else:
+            reader = QImageReader(str(source))
+        reader.setAutoTransform(True)
+        full = reader.size()
+        if full.isValid():
+            turned = bool(reader.transformation().value & 4)  # stored sideways
+            box = size.transposed() if turned else size
+            full.scale(box, Qt.KeepAspectRatio if fit == "fit" else Qt.KeepAspectRatioByExpanding)
+            reader.setScaledSize(full)
+        return reader.read().convertToFormat(QImage.Format_RGB32)
+
+    def trim(self) -> None:
+        files = sorted((self.home / "photos").iterdir(), key=lambda f: f.stat().st_mtime)
+        total = sum(f.stat().st_size for f in files)
+        while total > PHOTO_CACHE and len(files) > 1:
+            old = files.pop(0)
+            total -= old.stat().st_size
+            old.unlink()
+
+
+class TextTools(QObject):
+    """Text measuring for render.js. Works at 100 px and scales, so sizes need not be whole."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.families: dict[tuple[str, int], str] = {}
+        self.fonts: dict[tuple[str, int], tuple[QFont, QFontMetricsF]] = {}
+        self.loaded: set[Path] = set()
+        installed = set(QFontDatabase.families())
+        self.standard = next((f for f in ("Roboto", "Segoe UI", "Noto Sans", "DejaVu Sans") if f in installed),
+                             QFont().family())
+
+    def load(self, folder: Path) -> bool:
+        """Load fonts that are new; says whether there were any."""
+        new = set(folder.glob("*.[to]tf")) - self.loaded
+        for path in new:
+            self.loaded.add(path)
+            names = QFontDatabase.applicationFontFamilies(QFontDatabase.addApplicationFont(str(path)))
+            if names:
+                name, _, style = path.stem.partition("-")
+                self.families[name, WEIGHTS.get(style.lower(), 400)] = names[0]
+        self.fonts.clear()
+        return bool(new)
+
+    def get(self, name: str, weight: int) -> tuple[QFont, QFontMetricsF]:
+        if (name, weight) not in self.fonts:
+            have = [w for n, w in self.families if n == name] or [w for n, w in self.families if n == "Roboto"]
+            source = name if any(n == name for n, _ in self.families) else "Roboto"
+            family = self.families[source, min(have, key=lambda w: abs(w - weight))] if have else self.standard
+            font = QFont(family)
+            font.setPixelSize(100)
+            font.setWeight(QFont.Weight(weight))
+            font.setHintingPreference(QFont.PreferNoHinting)
+            self.fonts[name, weight] = font, QFontMetricsF(font)
+        return self.fonts[name, weight]
+
+    @Slot(str, str, float, int, result=float)
+    def measure(self, text: str, font: str, size: float, weight: int) -> float:
+        return self.get(font, weight)[1].horizontalAdvance(text) * size / 100
+
+    @Slot(str, float, int, result=float)
+    def cap(self, font: str, size: float, weight: int) -> float:
+        return -self.get(font, weight)[1].tightBoundingRect("H").top() * size / 100
+
+
+class Screen(QWidget):
+    def __init__(self, link: Link, rotate: int):
+        super().__init__()
+        self.link, self.rotate = link, rotate
+        self.text = TextTools()
+        self.engine: QJSEngine | None = None
+        self.source = b""
+        self.display: dict | None = None
+        self.values: dict = {}
+        self.cmds: list = []
+        self.images: dict[str, QImage | None] = {}
+        self.cameras: dict[str, dict] = {}
+        self.at = QTransform()  # display coordinates to window coordinates
+        self.timer = QTimer(self, singleShot=True, timerType=Qt.PreciseTimer)
+        self.timer.timeout.connect(self.frame)
+        self.stale = QTimer(self, singleShot=True, interval=STALE_AFTER * 1000)
+        self.stale.timeout.connect(lambda: self.set_states({}))
+        link.show.connect(self.show_display)
+        link.notice.connect(self.show_message)
+        link.data.connect(self.set_data)
+        link.states.connect(self.set_states)
+        link.online.connect(self.set_online)
+        link.photo.connect(self.got_photo)
+        link.camera.connect(self.got_camera)
+        link.note.connect(self.show_note)
+        self.setWindowTitle("Wall Display")
+
+        saved = link.home / "show.json"
+        try:  # last display first; its sensor values are old, so leave those out
+            old = json.loads(saved.read_text("utf-8"))
+            self.show_display(old["display"], {**old["data"], "states": {}})
+        except (OSError, ValueError, KeyError):
+            self.show_message(message("Wall Display", "Connecting to Home Assistant"))
+
+    def load_renderer(self) -> bool:
+        path = self.link.home / "assets" / "render.js"
+        source = path.read_bytes() if path.exists() else b""
+        if source and source != self.source:
+            engine = QJSEngine()
+            result = engine.evaluate(source.decode("utf-8"), "render.js")
+            if result.isError():
+                print(f"render.js: {result.toString()}", flush=True)
+                return self.engine is not None
+            QJSEngine.setObjectOwnership(self.text, QJSEngine.CppOwnership)
+            self.engine, self.source = engine, source
+            self.wd = engine.globalObject().property("WD")
+            self.host = engine.newQObject(self.text)
+        if self.engine and self.text.load(path.parent / "fonts"):
+            self.call("forgetWidths")
+        return self.engine is not None
+
+    def call(self, name: str, *args):
+        result = self.wd.property(name).callWithInstance(self.wd, list(args))
+        if result.isError():
+            print(f"{name}: {result.toString()}", flush=True)
+            return None
+        return result
+
+    def show_display(self, display: dict, data: dict) -> None:
+        self.display, self.values = display, data
+        self.images.clear()
+        self.cameras.clear()
+        if self.load_renderer():
+            self.call("setDisplay", self.engine.toScriptValue(json.dumps(display)))
+        self.set_data(data)
+
+    def show_message(self, display: dict) -> None:
+        self.show_display(display, {})
+
+    def set_data(self, data: dict) -> None:
+        self.values = data
+        if self.engine:
+            self.call("setData", self.engine.toScriptValue(json.dumps(data)))
+        self.frame()
+
+    def set_states(self, states: dict) -> None:
+        self.set_data({**self.values, "states": states})
+
+    def set_online(self, on: bool) -> None:
+        if on:
+            self.stale.stop()
+        elif not self.stale.isActive():
+            self.stale.start()
+
+    def frame(self) -> None:
+        """Work out the next picture and when to do the one after."""
+        wait = 1000
+        if self.engine:
+            result = self.call("frame", self.engine.toScriptValue(time.time() * 1000), self.host)
+            if result is not None:
+                out = json.loads(result.toString())
+                self.cmds, wait = out["cmds"], out["wait"]
+        self.timer.start(max(20, int(wait)))
+        self.update()
+
+    def got_photo(self, name: str, image: QImage) -> None:
+        if image.isNull():
+            QTimer.singleShot(30000, lambda: self.images.pop(name, None))  # try again later
+        elif name in self.images:
+            self.images[name] = image
+            self.update()
+
+    def got_camera(self, entity: str, image: QImage) -> None:
+        cam = self.cameras.get(entity)
+        if cam:
+            cam["busy"] = False
+            if not image.isNull():
+                cam["image"], cam["at"] = image, time.monotonic()
+                self.update()
+
+    def camera_picture(self, c: dict, scale: float) -> QImage | None:
+        cam = self.cameras.setdefault(c["entity"], {"image": None, "at": 0.0, "asked": -1e9, "busy": False})
+        now = time.monotonic()
+        if not cam["busy"] and now - cam["asked"] >= c["interval"] - 0.05:
+            cam["busy"], cam["asked"] = True, now
+            self.link.want_camera(c["entity"], QSize(round(c["w"] * scale), round(c["h"] * scale)), c["fit"])
+        # An old picture must not pass for a current one.
+        return cam["image"] if now - cam["at"] < max(30, c["interval"] * 3) else None
+
+    def show_note(self, text: str) -> None:
+        if self.engine:
+            self.call("note", self.engine.toScriptValue(text), self.engine.toScriptValue(time.time() * 1000))
+            self.frame()
+
+    def mouseReleaseEvent(self, event) -> None:  # touches arrive here too
+        back, ok = self.at.inverted()
+        if not ok or not self.engine or event.button() != Qt.LeftButton:
+            return
+        spot = back.map(event.position())
+        result = self.call("tap", *(self.engine.toScriptValue(v) for v in (spot.x(), spot.y(), time.time() * 1000)))
+        if result is not None and result.toString():
+            self.link.tap(json.loads(result.toString()))
+        self.frame()
+
+    def resizeEvent(self, event) -> None:
+        self.images.clear()  # they were scaled for the old size
+        super().resizeEvent(event)
+
+    def picture(self, c: dict, name: str, scale: float) -> QImage | None:
+        if name not in self.images:
+            self.images[name] = None
+            self.link.want(name, QSize(round(c["w"] * scale), round(c["h"] * scale)), c["fit"])
+        return self.images[name]
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
+        p.fillRect(self.rect(), Qt.black)
+        if not self.engine or not self.display:
+            # First start: the drawing code only arrives after linking, so show messages plainly.
+            lines = [w["text"] for w in (self.display or {}).get("widgets", []) if w["type"] == "text"]
+            w, h = self.width(), self.height()
+            p.translate(w / 2, h / 2)
+            p.rotate(self.rotate)
+            if self.rotate in (90, 270):
+                w, h = h, w
+            font = QFont(self.text.standard)
+            font.setPixelSize(max(12, min(w, h) // 24))
+            p.setFont(font)
+            p.setPen(QColor("#96BCEF"))
+            p.drawText(QRectF(-w / 2, -h / 2, w, h), Qt.AlignCenter, "\n\n".join(lines))
+            return
+        w, h = self.width(), self.height()
+        p.translate(w / 2, h / 2)
+        p.rotate(self.rotate)
+        if self.rotate in (90, 270):
+            w, h = h, w
+        dw, dh = self.display["width"], self.display["height"]
+        scale = min(w / dw, h / dh)
+        p.scale(scale, scale)
+        p.translate(-dw / 2, -dh / 2)
+        self.at = p.worldTransform()
+        p.setClipRect(QRectF(0, 0, dw, dh))
+        self.used: set[str] = set()
+        for c in self.cmds:
+            self.draw(p, c, scale * self.devicePixelRatioF())
+        for name in set(self.images) - self.used:
+            del self.images[name]
+
+    def draw(self, p: QPainter, c: dict, scale: float) -> None:
+        op = c["op"]
+        if op == "clip":
+            p.save()
+            p.setClipRect(QRectF(c["x"], c["y"], c["w"], c["h"]), Qt.IntersectClip)
+            return
+        if op == "unclip":
+            p.restore()
+            return
+        p.setOpacity(c.get("alpha", 1))
+        if op == "rect":
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(c["fill"]))
+            r = min(c["r"], c["w"] / 2, c["h"] / 2)
+            p.drawRoundedRect(QRectF(c["x"], c["y"], c["w"], c["h"]), r, r)
+        elif op == "text":
+            font, metrics = self.text.get(c.get("font") or "Sans", c["weight"])
+            k, x = c["size"] / 100, c["x"]
+            if c["align"] != "left":
+                x -= metrics.horizontalAdvance(c["text"]) * k * (0.5 if c["align"] == "center" else 1)
+            p.save()
+            p.translate(x, c["y"])
+            p.scale(k, k)
+            p.setFont(font)
+            p.setPen(QColor(c["color"]))
+            p.drawText(QPointF(0, 0), c["text"])
+            p.restore()
+        elif op == "path":
+            path = QPainterPath()
+            path.setFillRule(Qt.WindingFill)
+            for kind, *v in c["d"]:
+                if kind == "M":
+                    path.moveTo(*v)
+                elif kind == "L":
+                    path.lineTo(*v)
+                elif kind == "C":
+                    path.cubicTo(*v)
+                elif kind == "Z":
+                    path.closeSubpath()
+                else:
+                    x, y, r, a, b = v
+                    path.arcTo(QRectF(x - r, y - r, 2 * r, 2 * r), -a, a - b)
+            p.save()
+            p.translate(c["x"], c["y"])
+            p.scale(c["s"], c["s"])
+            if c["fill"]:
+                p.fillPath(path, QColor(c["color"]))
+            else:
+                p.strokePath(path, QPen(QColor(c["color"]), c["lw"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.restore()
+        elif op == "photo":
+            self.used |= {c["name"], c["prev"], c["next"]}
+            box = QRectF(c["x"], c["y"], c["w"], c["h"])
+            now, before = self.picture(c, c["name"], scale), self.picture(c, c["prev"], scale)
+            self.picture(c, c["next"], scale)  # have the next one ready
+            p.setOpacity(1)
+            p.fillRect(box, Qt.black)
+            for image, alpha in ((before, 1 if c["alpha"] < 1 or not now else 0), (now, c["alpha"])):
+                if image and alpha:
+                    self.draw_image(p, box, image, alpha, scale)
+        elif op == "camera":
+            image = self.camera_picture(c, scale)
+            if image:
+                box = QRectF(c["x"], c["y"], c["w"], c["h"])
+                p.fillRect(box, Qt.black)
+                self.draw_image(p, box, image, 1, scale)
+        p.setOpacity(1)
+
+    @staticmethod
+    def draw_image(p: QPainter, box: QRectF, image: QImage, alpha: float, scale: float) -> None:
+        size = QRectF(0, 0, image.width() / scale, image.height() / scale)
+        size.moveCenter(box.center())
+        p.setOpacity(alpha)
+        p.drawImage(size, image)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Wall Display player")
+    ap.add_argument("--server", required=True, help="Home Assistant address, for example 192.168.1.10")
+    ap.add_argument("--window", action="store_true", help="run in a window instead of full screen")
+    ap.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0, help="turn the picture clockwise")
+    ap.add_argument("--home", type=Path, default=Path.home() / ".wall-display", help="where to keep the key and cache")
+    args = ap.parse_args()
+    app = QApplication(sys.argv[:1])
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    args.home.mkdir(parents=True, exist_ok=True)
+    link = Link(args.server, args.home)
+    screen = Screen(link, args.rotate)
+    QShortcut(QKeySequence("Esc"), screen, activated=app.quit)
+    if args.window:
+        height = int(app.primaryScreen().availableGeometry().height() * 0.85)
+        screen.resize(height * 9 // 16, height)
+        screen.show()
+    else:
+        screen.setCursor(Qt.BlankCursor)
+        screen.showFullScreen()
+    link.start()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
