@@ -26,6 +26,7 @@ from screens_facts import FACTS, TRANSITIONS
 
 log = logging.getLogger("wall_display")
 STATIC = Path(__file__).resolve().parent / "static"
+PLAYER = STATIC.parent / "player.py"  # the program on each Raspberry Pi, which updates itself from here
 INGRESS_PROXY = "172.30.32.2"
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp"}
 REFRESH_SECONDS = 300
@@ -206,7 +207,7 @@ class App:
         unit = self.store.units[uid]
         display = self.store.displays.get(unit["display"] or "")
         own = {k: unit[k] for k in ("transition", "seconds") if unit.get(k)}
-        await self.send(uid, {"type": "show", "display": display and {**display, **own, "id": unit["display"]}, "assets": assets(), "screen": self.screen(unit),
+        await self.send(uid, {"type": "show", "display": display and {**display, **own, "id": unit["display"]}, "assets": assets(), "player": hashlib.sha256(PLAYER.read_bytes()).hexdigest(), "screen": self.screen(unit),
                               "data": self.with_popup(uid, await self.data_for(display)) if display else {}})
 
     def with_popup(self, uid: str, data: dict) -> dict:
@@ -602,6 +603,12 @@ async def asset(request):
     if name not in assets():
         raise web.HTTPNotFound()
     return web.FileResponse(STATIC / name)
+
+
+@unit_routes.get("/player.py")
+async def player_program(request):
+    unit_of(request)
+    return web.FileResponse(PLAYER)
 
 
 @unit_routes.get("/photo/{name:.+}")

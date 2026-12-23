@@ -3,7 +3,8 @@
 Build displays by drag and drop inside Home Assistant and show them on linked screens.
 
 - `addon/wall_display`: Home Assistant add-on (newer versions call these apps). It holds the builder, stores your displays and feeds the screens.
-- `pi`: the player for each screen. A native Qt program, no browser.
+- `addon/wall_display/player.py`: the player for each screen. A native Qt program, no browser.
+- `pi`: sets up a Raspberry Pi to run the player and keep it up to date.
 - `emulator`: runs all of it on a Windows computer, for building and testing displays.
 
 ## Emulator (Windows)
@@ -27,14 +28,21 @@ No access token is needed. Photos come from folders in Home Assistant's media li
 
 ## 2. Raspberry Pi
 
-Use a second SD card with Raspberry Pi OS (64-bit, with desktop). Copy the `pi` folder over, then:
+Use a second SD card with Raspberry Pi OS (64-bit, with desktop). On the Pi, or over SSH:
 
-    bash install.sh <Home Assistant address>
+    curl -L https://github.com/mmahlum-3M/wall-display/archive/main.tar.gz | tar xz
+    bash wall-display-main/pi/install.sh <Home Assistant address>
     sudo reboot
 
 The picture fits itself to the screen's resolution, and is turned a quarter when a vertical display meets a horizontal screen or the other way round. If it comes out upside down, or you want displays of both shapes on one screen, run the installer again with a fixed turn after the address: 0, 90, 180 or 270. The screen shows a six-digit code. In the builder, under **Screens**, check that the code matches and choose **Link**. Then pick a display for it.
 
 The installer asks for the Pi's password, and sets the Pi to sign in by itself and never blank the screen. If something goes wrong, `journalctl -b -t wall-display` on the Pi shows what the player said.
+
+### Updates
+
+The SD card can stay where it is. When you update the Wall Display add-on, each linked Pi fetches the player that belongs to it and restarts with it. The screen is dark for a few seconds. If the new player can't start, draw and reach Home Assistant within four minutes, the Pi goes back to the one it had, and tries again a day later at the earliest. The version is shown on the screen's device in Home Assistant.
+
+This doesn't update Raspberry Pi OS or the libraries the player uses. For those, over SSH: `sudo apt update && sudo apt full-upgrade`, and run the installer again. The player comes over your own network without encryption, so only use this on a network you trust.
 
 ## 3. Control screens from Home Assistant
 
@@ -124,3 +132,4 @@ Put `.ttf` files in `addon/wall_display/static/fonts`, named like `Oswald-Light.
     node addon/tests/calendar.test.js
     python addon/tests/test_mqtt.py    (needs: pip install aiomqtt amqtt)
     python addon/tests/test_popups.py
+    python addon/tests/test_update.py  (needs: bash, pip install -r pi/requirements.txt)
