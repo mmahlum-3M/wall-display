@@ -39,7 +39,10 @@ WEIGHTS = {"light": 300, "regular": 400, "medium": 500, "bold": 700}
 def write(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(content)
+    with tmp.open("wb") as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())  # or a power cut could leave an empty file under the real name
     tmp.replace(path)
 
 
@@ -121,9 +124,10 @@ class Link(QObject):
         self.home = home
         self.base = f"http://{server if ':' in server else server + ':8100'}"
         path = home / "unit.json"
-        if path.exists():
+        try:
             unit = json.loads(path.read_text())
-        else:
+            unit["id"], unit["token"]
+        except (FileNotFoundError, ValueError, KeyError, TypeError):  # new, or damaged: link it again
             unit = {"id": secrets.token_hex(8), "token": secrets.token_urlsafe(32)}
             write(path, json.dumps(unit).encode())
             os.chmod(path, 0o600)
@@ -139,6 +143,7 @@ class Link(QObject):
     async def run(self) -> None:
         self.gate = asyncio.Semaphore(2)
         self.busy: dict[str, asyncio.Lock] = {}  # one download per photo at a time
+        self.fetched: set[str] = set()  # photos downloaded since the start
         timeout = aiohttp.ClientTimeout(total=None, connect=10, sock_connect=10)
         async with aiohttp.ClientSession(headers=self.headers, timeout=timeout) as self.http:
             while True:
@@ -276,8 +281,11 @@ class Link(QObject):
                         r.raise_for_status()
                         content = await r.read()
                     await asyncio.to_thread(write, path, content)
+                    self.fetched.add(name)
                     await asyncio.to_thread(self.trim)
                 image = await asyncio.to_thread(self.decode, path, size, fit)
+                if image.isNull() and name not in self.fetched:
+                    path.unlink()  # damaged on the card: the next try downloads it again, once
         except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as err:
             print(f"Photo {name}: {err}", flush=True)
         self.photo.emit(name, image)
@@ -355,9 +363,9 @@ class TextTools(QObject):
 
 
 class Screen(QWidget):
-    def __init__(self, link: Link, rotate: int, panel: Panel | None = None):
+    def __init__(self, link: Link, rotate: int | None, panel: Panel | None = None):
         super().__init__()
-        self.link, self.rotate, self.panel = link, rotate, panel
+        self.link, self.turned, self.panel = link, rotate, panel
         self.on, self.brightness = True, 100
         if panel:
             panel.set(True, 100)
@@ -395,6 +403,15 @@ class Screen(QWidget):
             self.show_display(old["display"], {**old["data"], "states": {}})
         except (OSError, ValueError, KeyError):
             self.show_message(message("Wall Display", "Connecting to Home Assistant"))
+
+    @property
+    def rotate(self) -> int:
+        """How far to turn the picture. A monitor can't say how it hangs, so unless told,
+        go by the display: a vertical one on a horizontal picture means the monitor stands on its side."""
+        if self.turned is not None:
+            return self.turned
+        d = self.display
+        return 90 if d and (d["width"] > d["height"]) != (self.width() > self.height()) else 0
 
     def load_renderer(self) -> bool:
         path = self.link.home / "assets" / "render.js"
@@ -700,7 +717,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Wall Display player")
     ap.add_argument("--server", required=True, help="Home Assistant address, for example 192.168.1.10")
     ap.add_argument("--window", action="store_true", help="run in a window instead of full screen")
-    ap.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0, help="turn the picture clockwise")
+    ap.add_argument("--rotate", choices=("auto", "0", "90", "180", "270"), default="auto",
+                    help="turn the picture clockwise; auto turns it when the display's shape asks for it")
     ap.add_argument("--home", type=Path, default=Path.home() / ".wall-display", help="where to keep the key and cache")
     args = ap.parse_args()
     app = QApplication(sys.argv[:1])
@@ -708,7 +726,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     args.home.mkdir(parents=True, exist_ok=True)
     link = Link(args.server, args.home)
-    screen = Screen(link, args.rotate, None if args.window else Panel())
+    screen = Screen(link, None if args.rotate == "auto" else int(args.rotate), None if args.window else Panel())
     size = app.primaryScreen().size() * app.primaryScreen().devicePixelRatio()
     link.facts["resolution"] = f"{size.width()} x {size.height()}"
     if os.environ.get("WALL_DISPLAY_RESTARTS"):  # set by run.sh, which starts the player again
