@@ -39,7 +39,10 @@ WEIGHTS = {"light": 300, "regular": 400, "medium": 500, "bold": 700}
 def write(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(content)
+    with tmp.open("wb") as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())  # or a power cut could leave an empty file under the real name
     tmp.replace(path)
 
 
@@ -121,9 +124,10 @@ class Link(QObject):
         self.home = home
         self.base = f"http://{server if ':' in server else server + ':8100'}"
         path = home / "unit.json"
-        if path.exists():
+        try:
             unit = json.loads(path.read_text())
-        else:
+            unit["id"], unit["token"]
+        except (FileNotFoundError, ValueError, KeyError, TypeError):  # new, or damaged: link it again
             unit = {"id": secrets.token_hex(8), "token": secrets.token_urlsafe(32)}
             write(path, json.dumps(unit).encode())
             os.chmod(path, 0o600)
@@ -139,6 +143,7 @@ class Link(QObject):
     async def run(self) -> None:
         self.gate = asyncio.Semaphore(2)
         self.busy: dict[str, asyncio.Lock] = {}  # one download per photo at a time
+        self.fetched: set[str] = set()  # photos downloaded since the start
         timeout = aiohttp.ClientTimeout(total=None, connect=10, sock_connect=10)
         async with aiohttp.ClientSession(headers=self.headers, timeout=timeout) as self.http:
             while True:
@@ -276,8 +281,11 @@ class Link(QObject):
                         r.raise_for_status()
                         content = await r.read()
                     await asyncio.to_thread(write, path, content)
+                    self.fetched.add(name)
                     await asyncio.to_thread(self.trim)
                 image = await asyncio.to_thread(self.decode, path, size, fit)
+                if image.isNull() and name not in self.fetched:
+                    path.unlink()  # damaged on the card: the next try downloads it again, once
         except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as err:
             print(f"Photo {name}: {err}", flush=True)
         self.photo.emit(name, image)
