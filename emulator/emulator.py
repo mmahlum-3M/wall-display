@@ -211,6 +211,7 @@ class Emulator(QWidget):
         self.server: Server | None = None
         if not self.linked:
             self.start_server()
+        self.report_size()
         self.link.start()
         self.names: list = []
         self.timer = QTimer(self, interval=700)
@@ -329,7 +330,12 @@ class Emulator(QWidget):
     def size_changed(self) -> None:
         self.settings["screen"] = self.size_box.currentIndex()
         self.write("settings.json", self.settings)
+        self.report_size()
         self.arrange()
+
+    def report_size(self) -> None:
+        w, h = self.size_box.currentData()
+        self.link.fact(resolution=f"{w} x {h}")
 
     def arrange(self) -> None:
         w, h = self.size_box.currentData()

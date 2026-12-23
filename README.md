@@ -34,7 +34,36 @@ Use a second SD card with Raspberry Pi OS (64-bit, with desktop), signing in aut
 
 The last number turns the picture: 0 for a horizontal screen, 90 or 270 for a vertical one, 180 for upside down. The screen shows a six-digit code. In the builder, under **Screens**, check that the code matches and choose **Link**. Then pick a display for it.
 
-## 3. Switch displays from a script
+## 3. Control screens from Home Assistant
+
+With MQTT set up in Home Assistant, every linked screen is a device under the MQTT integration. For a screen named Kitchen:
+
+| Entity | What it does |
+|---|---|
+| `select.kitchen_display` | Choose the display |
+| `switch.kitchen_screen` | Turn the screen on or off. A touch also turns it on. |
+| `number.kitchen_brightness` | Brightness, 5 to 100% |
+| `binary_sensor.kitchen_connected` | Whether the screen is connected |
+| `sensor.kitchen_last_touched` | When it was last touched |
+
+It also reports its address, resolution, start time and free disk space, and on a Raspberry Pi its CPU temperature, memory and Wi-Fi signal, plus a button to restart the player. They work with the usual actions:
+
+    - action: select.select_option
+      target:
+        entity_id: select.kitchen_display
+      data:
+        option: "Late night"
+    - action: number.set_value
+      target:
+        entity_id: number.kitchen_brightness
+      data:
+        value: 30
+
+Brightness uses the backlight when the Pi can control it, as on Raspberry Pi touch displays. On other monitors the picture is darkened instead. Off puts the monitor to sleep where the Pi supports it, and otherwise shows black.
+
+### With an event
+
+This works without MQTT, and can change every screen at once:
 
     - event: wall_display_show
       event_data:
@@ -67,3 +96,4 @@ Put `.ttf` files in `addon/wall_display/static/fonts`, named like `Oswald-Light.
 
     python addon/tests/test_ha.py
     node addon/tests/calendar.test.js
+    python addon/tests/test_mqtt.py    (needs: pip install aiomqtt amqtt)

@@ -547,10 +547,18 @@ function scriptHelp() {
 }
 
 // ---- Screens (linked units)
+function power(u) {
+  const set = attempt(async (body) => { document.activeElement.blur(); await api('units/' + u.id, 'POST', body); await poll(); });
+  const on = h('input', { type: 'checkbox', checked: u.on });
+  on.onchange = () => set({ on: on.checked });
+  const level = h('input', { type: 'range', min: 5, max: 100, value: u.brightness, disabled: !u.on, style: 'width:100%;padding:0' });
+  level.onchange = () => set({ brightness: +level.value });
+  return h('div', {}, h('label', { className: 'check', style: 'margin-bottom:4px' }, on, 'Screen on'), row(`Brightness ${u.brightness}%`, level));
+}
 let unitsShown = '';
 function units() {
-  const now = json([server.units, server.pending, Object.entries(server.displays).map(([k, d]) => [k, d.name])]);
-  if (now === unitsShown || $('units').contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+  const now = json([server.devices, server.units, server.pending, Object.entries(server.displays).map(([k, d]) => [k, d.name])]);
+  if (now === unitsShown || $('units').contains(document.activeElement) && document.activeElement.matches('select, input[type=range]')) return;
   unitsShown = now;
   const options = [['', 'Nothing'], ...Object.entries(server.displays).map(([k, d]) => [k, d.name])];
   const act = (fn) => attempt(async () => { await fn(); await poll(); });
@@ -563,9 +571,10 @@ function units() {
       }) })))),
     ...server.units.map((u) => h('div', { className: 'card' }, h('strong', { textContent: u.name }), h('small', { textContent: u.online ? 'Connected' : 'Not connected' }),
       select(options, u.display || '', (v) => act(() => { document.activeElement.blur(); return api('units/' + u.id, 'POST', { display: v || null }); })()),
-      h('div', { className: 'buttons' },
+      power(u), h('div', { className: 'buttons' },
         h('button', { textContent: 'Rename', onclick: act(async () => { const name = await ask('New name. Scripts that use the old name need changing too.', { value: u.name, ok: 'Rename' }); if (name && name !== u.name) await api('units/' + u.id, 'POST', { name }); }) }),
         h('button', { textContent: 'Unlink', className: 'danger', onclick: act(async () => { if (await ask(`Unlink "${u.name}"?`, { ok: 'Unlink', danger: true })) await api('units/' + u.id, 'DELETE'); }) })))),
+    ...(server.devices === false && server.units.length ? [h('p', { className: 'hint', textContent: 'Set up MQTT in Home Assistant to control screens from automations.' })] : []),
     ...(server.units.length + server.pending.length ? [] : [h('p', { className: 'hint', textContent: 'No screens yet. Start the player on the Pi and it will appear here.' })]));
 }
 let offline = false;

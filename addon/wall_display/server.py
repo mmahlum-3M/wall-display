@@ -21,6 +21,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from ha import HomeAssistant, SampleHome
+from screens_facts import FACTS
 
 log = logging.getLogger("wall_display")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -41,6 +42,7 @@ class Store:
         self.path = path
         self.displays: dict[str, dict] = {}
         self.units: dict[str, dict] = {}
+        self.changed = lambda: None
         if path.exists():
             saved = json.loads(path.read_text("utf-8"))
             self.displays, self.units = saved["displays"], saved["units"]
@@ -50,6 +52,7 @@ class Store:
         tmp = self.path.with_suffix(".tmp")  # replace in one step, so a power cut cannot leave half a file
         tmp.write_text(json.dumps({"displays": self.displays, "units": self.units}, indent=1), "utf-8")
         tmp.replace(self.path)
+        self.changed()
 
 
 class App:
@@ -67,6 +70,9 @@ class App:
         self.changed: set[str | None] = set()
         self.wake = asyncio.Event()
         self.last_trigger: dict | None = None
+        self.info: dict[str, dict] = {}  # what each screen reports about itself
+        self.devices = None  # MQTT, when running in Home Assistant
+        self.store.changed = self.changed_units
 
     # ---- Data for a display
     @staticmethod
@@ -138,6 +144,39 @@ class App:
                              if d.is_dir() and "/." not in "/" + d.relative_to(self.media).as_posix())
 
     # ---- Units
+    def changed_units(self) -> None:
+        if self.devices:
+            self.devices.wake.set()
+
+    def set_screen(self, uid: str, on: bool | None = None, brightness: int | None = None) -> None:
+        unit = self.store.units[uid]
+        if on is not None:
+            unit["on"] = on
+        if brightness is not None:
+            unit["brightness"] = max(5, min(100, brightness))
+        self.store.save()
+        self.spawn(self.send(uid, {"type": "screen", **self.screen(unit)}))
+
+    @staticmethod
+    def screen(unit: dict) -> dict:
+        return {"on": unit.get("on", True), "brightness": unit.get("brightness", 100)}
+
+    def heard(self, uid: str, m: dict) -> None:
+        """A message from a linked screen."""
+        info = self.info.setdefault(uid, {})
+        if m.get("type") == "tap":
+            self.spawn(self.tap(uid, m))
+        elif m.get("type") == "touch":
+            info["touched"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        elif m.get("type") == "wake":
+            self.set_screen(uid, on=True)
+        elif m.get("type") == "info" and isinstance(m.get("info"), dict):
+            for key in ("version", "can_restart", *FACTS):
+                value = m["info"].get(key)
+                if isinstance(value, (int, float)) or isinstance(value, str) and len(value) < 100:
+                    info[key] = value
+        self.changed_units()
+
     async def send(self, uid: str, message: dict) -> None:
         ws = self.sockets.get(uid)
         if ws and not ws.closed:
@@ -150,7 +189,7 @@ class App:
         """Send a unit its display with everything it needs."""
         unit = self.store.units[uid]
         display = self.store.displays.get(unit["display"] or "")
-        await self.send(uid, {"type": "show", "display": display, "assets": assets(),
+        await self.send(uid, {"type": "show", "display": display, "assets": assets(), "screen": self.screen(unit),
                               "data": await self.data_for(display) if display else {}})
 
     async def show_display(self, did: str) -> None:
@@ -310,11 +349,12 @@ async def index(_request):
 @routes.get("/api/state")
 async def state(request):
     a = request.app[APP]
-    units = [{"id": u, "name": v["name"], "display": v["display"], "online": u in a.sockets}
+    units = [{"id": u, "name": v["name"], "display": v["display"], "online": u in a.sockets, **a.screen(v)}
              for u, v in a.store.units.items()]
     pending = [{"id": u, "code": v["code"]} for u, v in a.pending.items() if u in a.sockets]
     return web.json_response({"displays": a.store.displays, "units": units, "pending": pending,
-                              "connected": a.ha.connected, "trigger": a.last_trigger})
+                              "connected": a.ha.connected, "trigger": a.last_trigger,
+                              "devices": a.devices.connected if a.devices else None})
 
 
 @routes.get("/api/choices")
@@ -392,6 +432,9 @@ async def update_unit(request):
     unit["name"] = name or unit["name"]
     if "display" in body:
         unit["display"] = body["display"]
+    if isinstance(body.get("on"), bool) or isinstance(body.get("brightness"), int):
+        a.set_screen(uid, body.get("on"), body.get("brightness"))
+        return web.json_response({})
     a.store.save()
     a.spawn(a.show(uid))
     return web.json_response({})
@@ -402,6 +445,7 @@ async def delete_unit(request):
     a, uid = request.app[APP], request.match_info["id"]
     a.store.units.pop(uid, None)
     a.pending.pop(uid, None)
+    a.info.pop(uid, None)
     a.store.save()
     if uid in a.sockets:
         await a.sockets[uid].close()  # it reconnects and waits for approval again
@@ -507,6 +551,7 @@ async def unit_socket(request):
     if old:
         await old.close()
     try:
+        a.changed_units()
         if uid in a.store.units:
             await a.show(uid)
         else:
@@ -517,14 +562,15 @@ async def unit_socket(request):
             if msg.type == WSMsgType.TEXT:
                 try:
                     m = msg.json()
-                    if m.get("type") == "tap":
-                        a.spawn(a.tap(uid, m))
+                    if uid in a.store.units:
+                        a.heard(uid, m)
                 except (ValueError, AttributeError):
                     log.warning("Unreadable message from a screen")
     finally:
         if a.sockets.get(uid) is ws:
             del a.sockets[uid]
             a.pending.pop(uid, None)
+            a.changed_units()
     return ws
 
 
@@ -543,7 +589,7 @@ async def serve(a: App, port: int = 8099) -> None:
             await runners[-1].setup()
             await web.TCPSite(runners[-1], host, number).start()
         log.info("Builder on port %d, display units on port %d", port, port + 1)
-        await asyncio.gather(a.ha.run(), a.push_states(), a.refresh())
+        await asyncio.gather(a.ha.run(), a.push_states(), a.refresh(), *([a.devices.run()] if a.devices else []))
     finally:
         for ws in list(a.sockets.values()):
             await ws.close()
@@ -563,7 +609,12 @@ def main() -> None:
         ap.error("Not running as a Home Assistant add-on. Use --dev, or the emulator, on a computer.")
 
     async def run():
-        await serve(App(args.data, args.media, args.dev, args.dev))
+        a = App(args.data, args.media, args.dev, args.dev)
+        if not args.dev:
+            from screens_mqtt import Screens
+            version = re.search(r'^version: "(.+)"', (STATIC.parent / "config.yaml").read_text("utf-8"), re.M)
+            a.devices = Screens(a, version[1])
+        await serve(a)
 
     try:
         asyncio.run(run())

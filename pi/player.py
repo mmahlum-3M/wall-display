@@ -11,12 +11,16 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import signal
+import socket
+import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal, Slot
@@ -25,6 +29,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
+VERSION = "0.5.0"
 STALE_AFTER = 60  # seconds without a connection before sensor values are blanked
 PHOTO_CACHE = 1024 ** 3
 WEIGHTS = {"light": 300, "regular": 400, "medium": 500, "bold": 700}
@@ -44,6 +49,58 @@ def message(*lines: str) -> dict:
          "color": "#96BCEF"} for i, t in enumerate(lines)]}
 
 
+def health() -> dict:
+    """What this computer can say about itself; anything it does not know is left out."""
+    out = {"disk_free": round(100 * (d := shutil.disk_usage(Path.home())).free / d.total)}
+
+    def read(path: str) -> str:
+        try:
+            return Path(path).read_text()
+        except OSError:
+            return ""
+
+    if (heat := read("/sys/class/thermal/thermal_zone0/temp")).strip().isdigit():
+        out["cpu_temperature"] = round(int(heat) / 1000, 1)
+    memory = {k: int(v.split()[0]) for k, _, v in (r.partition(":") for r in read("/proc/meminfo").splitlines()) if v.strip()}
+    if memory.get("MemTotal") and "MemAvailable" in memory:
+        out["memory_used"] = round(100 * (1 - memory["MemAvailable"] / memory["MemTotal"]))
+    for row in read("/proc/net/wireless").splitlines()[2:]:
+        parts = row.split()
+        if len(parts) > 3:
+            out["wifi_signal"] = round(float(parts[3].rstrip(".")))
+    return out
+
+
+class Panel:
+    """The real monitor: power, and backlight where there is one. Without these the picture is
+    simply drawn black or darker."""
+
+    def __init__(self) -> None:
+        self.light = next((d for d in Path("/sys/class/backlight").glob("*") if os.access(d / "brightness", os.W_OK)), None) \
+            if Path("/sys/class/backlight").is_dir() else None
+        self.lock = threading.Lock()
+        self.now: tuple | None = None
+
+    def set(self, on: bool, brightness: int) -> None:
+        threading.Thread(target=self.apply, args=(on, brightness), daemon=True).start()
+
+    def apply(self, on: bool, brightness: int) -> None:
+        with self.lock:
+            try:
+                if self.light and self.now != (on, brightness):
+                    top = int((self.light / "max_brightness").read_text())
+                    (self.light / "brightness").write_text(str(max(1, round(top * brightness / 100))))
+                if self.now is None or self.now[0] != on:
+                    word = "on" if on else "off"
+                    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wlopm"):
+                        subprocess.run(["wlopm", f"--{word}", "*"], timeout=10, check=True)
+                    elif os.environ.get("DISPLAY") and shutil.which("xset"):
+                        subprocess.run(["xset", "dpms", "force", word], timeout=10, check=True)
+            except (OSError, ValueError, subprocess.SubprocessError) as err:
+                print(f"Screen power: {err}", flush=True)
+            self.now = (on, brightness)
+
+
 class Link(QObject):
     """Talks to the add-on in its own thread, so a slow network never freezes the clock."""
 
@@ -55,6 +112,8 @@ class Link(QObject):
     photo = Signal(str, QImage)
     camera = Signal(str, QImage)
     note = Signal(str)
+    screen = Signal(bool, int)
+    restart = Signal()
 
     def __init__(self, server: str, home: Path):
         super().__init__()
@@ -70,6 +129,7 @@ class Link(QObject):
         self.headers = {"X-Unit": unit["id"], "X-Token": unit["token"]}
         self.loop = asyncio.new_event_loop()
         self.ws: aiohttp.ClientWebSocketResponse | None = None
+        self.facts = {"version": VERSION, "started": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         self.paused = False  # used by the emulator to act out a lost connection
 
     def start(self) -> None:
@@ -87,9 +147,13 @@ class Link(QObject):
                     async with self.http.ws_connect(self.base + "/ws", heartbeat=20, max_msg_size=0) as ws:
                         self.ws = ws
                         self.online.emit(True)
-                        async for msg in ws:
-                            if msg.type == aiohttp.WSMsgType.TEXT:
-                                await self.handle(msg.json())
+                        reporting = asyncio.create_task(self.report_often(ws))
+                        try:
+                            async for msg in ws:
+                                if msg.type == aiohttp.WSMsgType.TEXT:
+                                    await self.handle(msg.json())
+                        finally:
+                            reporting.cancel()
                 except (aiohttp.ClientError, OSError, asyncio.TimeoutError, ValueError) as err:
                     print(f"Connection: {err}", flush=True)
                 self.ws = None
@@ -99,7 +163,14 @@ class Link(QObject):
     async def handle(self, m: dict) -> None:
         if m["type"] == "pending":
             self.notice.emit(message(m["code"], "Link this screen in Home Assistant,", "under Wall Display"))
+        elif m["type"] == "screen":
+            self.screen.emit(m["on"], m["brightness"])
+        elif m["type"] == "restart":
+            self.restart.emit()
         elif m["type"] == "show":
+            if "screen" in m:
+                self.screen.emit(m["screen"]["on"], m["screen"]["brightness"])
+            await self.report(self.ws)  # a screen that was just linked says what it is
             await self.get_assets(m["assets"])
             if m["display"]:
                 write(self.home / "show.json", json.dumps({"display": m["display"], "data": m["data"]}).encode())
@@ -119,6 +190,41 @@ class Link(QObject):
             if on and self.ws:
                 await self.ws.close()
         asyncio.run_coroutine_threadsafe(apply(), self.loop)
+
+    async def report(self, ws) -> None:
+        def look() -> dict:
+            facts = {**self.facts, **health()}
+            try:  # the address used to reach Home Assistant; connecting UDP sends nothing
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.connect((urlsplit(self.base).hostname, 9))
+                    facts["ip_address"] = s.getsockname()[0]
+            except OSError:
+                pass
+            return facts
+        facts = await asyncio.to_thread(look)
+        if ws and not ws.closed:
+            await ws.send_json({"type": "info", "info": facts})
+
+    async def report_often(self, ws) -> None:
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await self.report(ws)
+            except (ConnectionError, RuntimeError):
+                return
+
+    def fact(self, **facts) -> None:
+        self.facts.update(facts)
+        asyncio.run_coroutine_threadsafe(self.report(self.ws), self.loop)
+
+    def tell(self, kind: str) -> None:
+        async def send():
+            try:
+                if self.ws:
+                    await self.ws.send_json({"type": kind})
+            except (ConnectionError, RuntimeError):
+                pass
+        asyncio.run_coroutine_threadsafe(send(), self.loop)
 
     def tap(self, wanted: dict) -> None:
         async def send():
@@ -248,9 +354,12 @@ class TextTools(QObject):
 
 
 class Screen(QWidget):
-    def __init__(self, link: Link, rotate: int):
+    def __init__(self, link: Link, rotate: int, panel: Panel | None = None):
         super().__init__()
-        self.link, self.rotate = link, rotate
+        self.link, self.rotate, self.panel = link, rotate, panel
+        self.on, self.brightness = True, 100
+        if panel:
+            panel.set(True, 100)
         self.text = TextTools()
         self.engine: QJSEngine | None = None
         self.source = b""
@@ -272,6 +381,7 @@ class Screen(QWidget):
         link.photo.connect(self.got_photo)
         link.camera.connect(self.got_camera)
         link.note.connect(self.show_note)
+        link.screen.connect(self.set_screen)
         self.setWindowTitle("Wall Display")
 
         saved = link.home / "show.json"
@@ -366,12 +476,24 @@ class Screen(QWidget):
         # An old picture must not pass for a current one.
         return cam["image"] if now - cam["at"] < max(30, c["interval"] * 3) else None
 
+    def set_screen(self, on: bool, brightness: int) -> None:
+        if (on, brightness) != (self.on, self.brightness):
+            self.on, self.brightness = on, brightness
+            if self.panel:
+                self.panel.set(on, brightness)
+            self.update()
+
     def show_note(self, text: str) -> None:
         if self.engine:
             self.call("note", self.engine.toScriptValue(text), self.engine.toScriptValue(time.time() * 1000))
             self.frame()
 
     def mouseReleaseEvent(self, event) -> None:  # touches arrive here too
+        self.link.tell("touch")
+        if not self.on:  # the first touch only wakes the screen
+            self.set_screen(True, self.brightness)
+            self.link.tell("wake")
+            return
         back, ok = self.at.inverted()
         if not ok or not self.engine or event.button() != Qt.LeftButton:
             return
@@ -395,6 +517,8 @@ class Screen(QWidget):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
         p.fillRect(self.rect(), Qt.black)
+        if not self.on:
+            return
         if not self.engine or not self.display:
             # First start: the drawing code only arrives after linking, so show messages plainly.
             lines = [w["text"] for w in (self.display or {}).get("widgets", []) if w["type"] == "text"]
@@ -425,6 +549,9 @@ class Screen(QWidget):
             self.draw(p, c, scale * self.devicePixelRatioF())
         for name in set(self.images) - self.used:
             del self.images[name]
+        if self.brightness < 100 and not (self.panel and self.panel.light):
+            p.setOpacity(1 - self.brightness / 100)
+            p.fillRect(QRectF(0, 0, dw, dh), Qt.black)
 
     def draw(self, p: QPainter, c: dict, scale: float) -> None:
         op = c["op"]
@@ -514,7 +641,12 @@ def main() -> int:
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     args.home.mkdir(parents=True, exist_ok=True)
     link = Link(args.server, args.home)
-    screen = Screen(link, args.rotate)
+    screen = Screen(link, args.rotate, None if args.window else Panel())
+    size = app.primaryScreen().size() * app.primaryScreen().devicePixelRatio()
+    link.facts["resolution"] = f"{size.width()} x {size.height()}"
+    if os.environ.get("WALL_DISPLAY_RESTARTS"):  # set by run.sh, which starts the player again
+        link.facts["can_restart"] = True
+        link.restart.connect(lambda: app.exit(3))
     QShortcut(QKeySequence("Esc"), screen, activated=app.quit)
     if args.window:
         height = int(app.primaryScreen().availableGeometry().height() * 0.85)

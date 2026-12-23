@@ -12,6 +12,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 app="$HOME/wall-display"
 sudo apt-get update
 sudo apt-get install -y python3-venv libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 fonts-roboto
+sudo apt-get install -y wlopm || echo "Without wlopm, an off screen is black but its backlight stays on."
 mkdir -p "$app" "$HOME/.config/autostart"
 [ "$here" = "$app" ] || cp "$here/player.py" "$here/requirements.txt" "$app/"
 python3 -m venv "$app/.venv"
@@ -20,7 +21,7 @@ python3 -m venv "$app/.venv"
 cat > "$app/run.sh" <<RUN
 #!/bin/bash
 # Starts the player, and starts it again if it stops with an error.
-export QT_QPA_PLATFORM="wayland;xcb"
+export QT_QPA_PLATFORM="wayland;xcb" WALL_DISPLAY_RESTARTS=1
 until "$app/.venv/bin/python" "$app/player.py" --server "$server" --rotate "$rotate"; do sleep 5; done
 RUN
 chmod +x "$app/run.sh"
