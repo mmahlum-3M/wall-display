@@ -3,6 +3,7 @@
 ## 0.9.0
 
 - Screens fade or slide from one display to the next. Each display sets how it comes in and how many seconds that takes.
+- New font: Oswald, a narrow one that suits large clocks.
 
 ## 0.8.0
 

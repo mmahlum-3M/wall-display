@@ -96,7 +96,7 @@ The screen keeps its last display, clock, calendar and photos. After a minute, s
 
 ## Fonts
 
-Atkinson Hyperlegible, by the Braille Institute of America, is included under the SIL Open Font License. To add more:
+Atkinson Hyperlegible, by the Braille Institute of America, and Oswald, by the Oswald Project Authors, are included under the SIL Open Font License. To add more:
 
 Put `.ttf` files in `addon/wall_display/static/fonts`, named like `Oswald-Light.ttf` (Light, Regular, Medium or Bold), and rebuild the add-on. They appear in the builder and are sent to the screens.
 
