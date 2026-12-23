@@ -29,10 +29,10 @@ No access token is needed. Photos come from folders in Home Assistant's media li
 
 Use a second SD card with Raspberry Pi OS (64-bit, with desktop). Copy the `pi` folder over, then:
 
-    bash install.sh <Home Assistant address> 0
+    bash install.sh <Home Assistant address>
     sudo reboot
 
-The last number turns the picture: 0 for a horizontal screen, 90 or 270 for a vertical one, 180 for upside down. The screen shows a six-digit code. In the builder, under **Screens**, check that the code matches and choose **Link**. Then pick a display for it.
+The picture fits itself to the screen's resolution, and is turned a quarter when a vertical display meets a horizontal screen or the other way round. If it comes out upside down, or you want displays of both shapes on one screen, run the installer again with a fixed turn after the address: 0, 90, 180 or 270. The screen shows a six-digit code. In the builder, under **Screens**, check that the code matches and choose **Link**. Then pick a display for it.
 
 The installer asks for the Pi's password, and sets the Pi to sign in by itself and never blank the screen. If something goes wrong, `journalctl -b -t wall-display` on the Pi shows what the player said.
 

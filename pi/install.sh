@@ -1,10 +1,10 @@
 #!/bin/bash
 # Installs the Wall Display player on Raspberry Pi OS (64-bit, with desktop).
-# Run as the normal user:  bash install.sh <Home Assistant address> [rotation: 0, 90, 180 or 270]
+# Run as the normal user:  bash install.sh <Home Assistant address> [rotation: auto, 0, 90, 180 or 270]
 set -euo pipefail
 server="${1:?Usage: bash install.sh <Home Assistant address> [rotation]}"
-rotate="${2:-0}"
-[[ "$server" =~ ^[A-Za-z0-9.:-]+$ && "$rotate" =~ ^(0|90|180|270)$ ]] || { echo "Check the address and rotation."; exit 1; }
+rotate="${2:-auto}"
+[[ "$server" =~ ^[A-Za-z0-9.:-]+$ && "$rotate" =~ ^(auto|0|90|180|270)$ ]] || { echo "Check the address and rotation."; exit 1; }
 [ "$(id -u)" -ne 0 ] || { echo "Run this without sudo."; exit 1; }
 [ "$(getconf LONG_BIT)" = 64 ] || { echo "This needs the 64-bit Raspberry Pi OS."; exit 1; }
 

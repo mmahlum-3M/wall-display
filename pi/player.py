@@ -363,9 +363,9 @@ class TextTools(QObject):
 
 
 class Screen(QWidget):
-    def __init__(self, link: Link, rotate: int, panel: Panel | None = None):
+    def __init__(self, link: Link, rotate: int | None, panel: Panel | None = None):
         super().__init__()
-        self.link, self.rotate, self.panel = link, rotate, panel
+        self.link, self.turned, self.panel = link, rotate, panel
         self.on, self.brightness = True, 100
         if panel:
             panel.set(True, 100)
@@ -403,6 +403,15 @@ class Screen(QWidget):
             self.show_display(old["display"], {**old["data"], "states": {}})
         except (OSError, ValueError, KeyError):
             self.show_message(message("Wall Display", "Connecting to Home Assistant"))
+
+    @property
+    def rotate(self) -> int:
+        """How far to turn the picture. A monitor can't say how it hangs, so unless told,
+        go by the display: a vertical one on a horizontal picture means the monitor stands on its side."""
+        if self.turned is not None:
+            return self.turned
+        d = self.display
+        return 90 if d and (d["width"] > d["height"]) != (self.width() > self.height()) else 0
 
     def load_renderer(self) -> bool:
         path = self.link.home / "assets" / "render.js"
@@ -708,7 +717,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Wall Display player")
     ap.add_argument("--server", required=True, help="Home Assistant address, for example 192.168.1.10")
     ap.add_argument("--window", action="store_true", help="run in a window instead of full screen")
-    ap.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0, help="turn the picture clockwise")
+    ap.add_argument("--rotate", choices=("auto", "0", "90", "180", "270"), default="auto",
+                    help="turn the picture clockwise; auto turns it when the display's shape asks for it")
     ap.add_argument("--home", type=Path, default=Path.home() / ".wall-display", help="where to keep the key and cache")
     args = ap.parse_args()
     app = QApplication(sys.argv[:1])
@@ -716,7 +726,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     args.home.mkdir(parents=True, exist_ok=True)
     link = Link(args.server, args.home)
-    screen = Screen(link, args.rotate, None if args.window else Panel())
+    screen = Screen(link, None if args.rotate == "auto" else int(args.rotate), None if args.window else Panel())
     size = app.primaryScreen().size() * app.primaryScreen().devicePixelRatio()
     link.facts["resolution"] = f"{size.width()} x {size.height()}"
     if os.environ.get("WALL_DISPLAY_RESTARTS"):  # set by run.sh, which starts the player again
