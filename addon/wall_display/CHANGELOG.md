@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Remote on a phone: open Wall Display in the Home Assistant app to choose what each screen shows from small pictures, turn it on or off, and set its brightness and transition. New screens appear by themselves.
+
 ## 0.10.0
 
 - Each screen has Transition and Transition time controls in Home Assistant and under Screens. They override what the displays set, so a script can choose how a change looks.

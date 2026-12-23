@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wall Display</title>
+<script>
+// The builder needs a computer. A phone gets the remote, which links back here with ?builder.
+if (location.search !== '?builder' && matchMedia('(max-width: 700px), (pointer: coarse) and (max-height: 500px)').matches) location.replace('remote');
+</script>
 <link rel="stylesheet" href="static/builder.css">
 </head>
 <body>
@@ -35,6 +39,7 @@
 </main>
 <dialog id="dialog"></dialog>
 <script src="static/render.js"></script>
+<script src="static/paint.js"></script>
 <script src="static/builder.js"></script>
 </body>
 </html>
