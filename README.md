@@ -76,6 +76,10 @@ This works without MQTT, and can change every screen at once:
 
 Leave out `unit` to change every screen. **Show from a script** in the builder gives this with your names filled in, and tells you what happened with the last request.
 
+## Remote on a phone
+
+Open Wall Display on a phone, in the Home Assistant app, and it shows a remote instead of the builder. Each linked screen has a switch, a picture of every display to choose from, brightness and transition. Screens you link later appear by themselves. **Open the builder** at the bottom goes to the full builder. Home Assistant shows Wall Display in the sidebar to administrators only.
+
 ## Placing pieces
 
 Pieces snap to the edges and center of the display and to each other. A green line marks the center of the display, a pink one anything else. **Snap** and **Grid** are at the top; hold Alt while dragging to place freely. **Align on display**, in each piece's settings, moves it exactly to an edge or the center. **Snap an edge** puts one of its edges on a line, such as its top on the middle of the display.

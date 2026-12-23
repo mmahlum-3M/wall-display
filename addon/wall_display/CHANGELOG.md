@@ -1,8 +1,9 @@
 # Changelog
 
-## Next
+## 0.11.0
 
 - Camera pop-ups: show a camera over the display when someone rings the doorbell or a person is seen. Set them up under Pop-ups in the builder.
+- Remote on a phone: open Wall Display in the Home Assistant app to choose what each screen shows from small pictures, turn it on or off, and set its brightness and transition. New screens appear by themselves.
 
 ## 0.10.0
 

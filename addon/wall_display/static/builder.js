@@ -44,43 +44,8 @@ function ask(text, { value, ok = 'OK', danger = false } = {}) {
   });
 }
 
-// ---- Drawing: carries out render.js commands on the canvas
-const fontOf = (c, size) => `${c.weight} ${size}px ${c.font && c.font !== 'Sans' ? `"${c.font}", ` : ''}Roboto, "Segoe UI", sans-serif`;
-const host = {
-  measure(text, font, size, weight) { ctx.font = fontOf({ font, weight }, 100); return ctx.measureText(text).width * size / 100; },
-  cap(font, size, weight) { ctx.font = fontOf({ font, weight }, 100); return ctx.measureText('H').actualBoundingBoxAscent * size / 100; },
-};
-const images = new Map();
-function image(name) {
-  if (!images.has(name)) {
-    if (images.size > 12) images.delete(images.keys().next().value);
-    const img = new Image();
-    img.onload = draw;
-    img.src = 'photo/' + name.split('/').map(encodeURIComponent).join('/');
-    images.set(name, img);
-  }
-  return images.get(name);
-}
-function photo(c, img, alpha) {
-  if (!img.complete || !img.naturalWidth) return;
-  const s = Math[c.fit === 'fit' ? 'min' : 'max'](c.w / img.naturalWidth, c.h / img.naturalHeight);
-  const w = img.naturalWidth * s, ht = img.naturalHeight * s;
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(img, c.x + (c.w - w) / 2, c.y + (c.h - ht) / 2, w, ht);
-}
-const cameras = new Map();
-function cameraPicture(c) {
-  let cam = cameras.get(c.entity);
-  if (!cam) cameras.set(c.entity, cam = { asked: 0, at: 0, img: null, busy: false });
-  if (!cam.busy && Date.now() - cam.asked >= c.interval * 1000) {
-    const img = new Image();
-    cam.busy = true; cam.asked = Date.now();
-    img.onload = () => { cam.busy = false; cam.img = img; cam.at = Date.now(); draw(); };
-    img.onerror = () => { cam.busy = false; };
-    img.src = `camera/${encodeURIComponent(c.entity)}?t=${cam.asked}`;
-  }
-  return Date.now() - cam.at < Math.max(30, c.interval * 3) * 1000 ? cam.img : null;
-}
+// ---- Drawing
+const { host, paint } = WDPaint(draw);
 function draw() {
   if (!display) return;
   display.widgets.forEach((w, i) => { if (follows(w) && overlay.children[i]) place(overlay.children[i], w); });
@@ -88,35 +53,7 @@ function draw() {
   const w = Math.round(display.width * k), ht = Math.round(display.height * k);
   if (canvas.width !== w || canvas.height !== ht) { canvas.width = w; canvas.height = ht; }
   ctx.setTransform(k, 0, 0, k, 0, 0);
-  for (const c of WD.render(display, data, now, host)) {
-    if (c.op === 'clip') { ctx.save(); ctx.beginPath(); ctx.rect(c.x, c.y, c.w, c.h); ctx.clip(); continue; }
-    if (c.op === 'unclip') { ctx.restore(); continue; }
-    ctx.globalAlpha = c.alpha ?? 1;
-    if (c.op === 'rect') {
-      ctx.fillStyle = c.fill; ctx.beginPath();
-      ctx.roundRect(c.x, c.y, c.w, c.h, Math.min(c.r, c.w / 2, c.h / 2)); ctx.fill();
-    } else if (c.op === 'text') {
-      ctx.fillStyle = c.color; ctx.font = fontOf(c, c.size); ctx.textAlign = c.align; ctx.fillText(c.text, c.x, c.y);
-    } else if (c.op === 'path') {
-      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.s, c.s); ctx.beginPath();
-      for (const [op, ...v] of c.d) {
-        if (op === 'M') ctx.moveTo(...v); else if (op === 'L') ctx.lineTo(...v);
-        else if (op === 'C') ctx.bezierCurveTo(...v); else if (op === 'Z') ctx.closePath();
-        else ctx.arc(v[0], v[1], v[2], v[3] * Math.PI / 180, v[4] * Math.PI / 180, v[4] < v[3]);
-      }
-      if (c.fill) { ctx.fillStyle = c.color; ctx.fill(); }
-      else { ctx.strokeStyle = c.color; ctx.lineWidth = c.lw; ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke(); }
-      ctx.restore();
-    } else if (c.op === 'photo') {
-      ctx.fillStyle = '#000'; ctx.fillRect(c.x, c.y, c.w, c.h);
-      if (c.alpha < 1) photo(c, image(c.prev), 1);
-      photo(c, image(c.name), c.alpha);
-    } else if (c.op === 'camera') {
-      const img = cameraPicture(c);
-      if (img) { ctx.fillStyle = '#000'; ctx.fillRect(c.x, c.y, c.w, c.h); photo(c, img, 1); }
-    }
-    ctx.globalAlpha = 1;
-  }
+  paint(ctx, WD.render(display, data, now, host));
 }
 (function loop() { draw(); setTimeout(loop, display ? WD.wait(display, Date.now()) : 500); })();
 
@@ -763,13 +700,7 @@ addEventListener('keydown', (e) => {
 });
 attempt(async () => {
   [server, choices] = await Promise.all([api('state'), api('choices')]);
-  const weights = { light: '300', regular: '400', medium: '500', bold: '700' };
-  await Promise.all(choices.fonts.map(async (file) => { // Oswald-Light.ttf -> Oswald, 300
-    const [name, style = 'Regular'] = file.replace(/\.[^.]+$/, '').split('-');
-    const face = new FontFace(name, `url("static/fonts/${encodeURIComponent(file)}")`, { weight: weights[style.toLowerCase()] || '400' });
-    document.fonts.add(await face.load());
-    if (!families.includes(name)) families.push(name);
-  }));
+  for (const name of await loadFonts(choices.fonts)) if (!families.includes(name)) families.push(name);
   const first = Object.keys(server.displays)[0];
   saved = first ? json(server.displays[first]) : 'null';
   open(first || null, server.displays[first]); units(); poll();

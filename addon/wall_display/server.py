@@ -346,6 +346,10 @@ def thin(rows: list, buckets: int = 200) -> list:
     return out
 
 
+def fonts() -> list[str]:
+    return [f.name for f in sorted((STATIC / "fonts").glob("*.[to]tf"))]
+
+
 def assets() -> dict[str, str]:
     """Files the player needs, with a hash so it only downloads changes."""
     files = [STATIC / "render.js", *sorted((STATIC / "fonts").glob("*.[to]tf"))]
@@ -377,6 +381,17 @@ async def index(_request):
     return web.FileResponse(STATIC / "index.html")
 
 
+@routes.get("/remote")
+async def remote(_request):
+    """The page for a phone. The builder opens it by itself on a small screen."""
+    return web.FileResponse(STATIC / "remote.html")
+
+
+@routes.get("/api/remote")
+async def remote_choices(_request):
+    return web.json_response({"fonts": fonts(), "transitions": list(TRANSITIONS.items())})
+
+
 @routes.get("/api/state")
 async def state(request):
     a = request.app[APP]
@@ -396,7 +411,7 @@ async def choices(request):
                         "state": s["state"], "attributes": sorted(s["attributes"])} for e, s in a.ha.states.items()),
                       key=lambda e: e["name"].lower())
     return web.json_response({"entities": entities, "folders": await asyncio.to_thread(a.folders),
-                              "fonts": [f.name for f in sorted((STATIC / "fonts").glob("*.[to]tf"))]})
+                              "fonts": fonts()})
 
 
 @routes.post("/api/data")
