@@ -31,6 +31,23 @@ const usual = font({}), large = font({ dateSize: 130 }), most = font({ dateSize:
 assert(Math.abs(large.date / usual.date - 1.3) < 0.01 && Math.abs(large.letter / usual.letter - 1.3) < 0.01);
 assert(most.date > large.date && most.circle <= 1080 / 7, 'dates stay in their column');
 for (const r of [run(events(23, 7), { dateSize: 200, textSize: 200 })]) assert(r.bottom <= r.box.y + r.box.h);
+// Order of all-day events: new ones first, then the shorter, then as the calendars are listed
+const whole = (summary, from, to) => ({ summary, start: { date: from }, end: { date: to } });
+const list = run([whole('Break', '2026-12-23', '2026-12-31'), whole('Trip', '2026-12-25', '2026-12-31'), whole('Xmas', '2026-12-25', '2026-12-26')]).texts;
+assert(list.lastIndexOf('Xmas') >= 0);
+const fri = list.slice(list.indexOf('Xmas'), list.indexOf('Xmas') + 3);
+assert.deepStrictEqual(fri, ['Xmas', 'Trip', 'Break']);
+// A shadow is a dark copy underneath; long door names shrink to fit
+const drawn = (w) => WD.render({ ...screen, widgets: [w] }, {}, now, host).filter((c) => c.op === 'text');
+const shade = drawn(Object.assign(WD.create('text'), { x: 0, y: 0, w: 400, h: 50, shadow: true }));
+assert(shade.length === 2 && shade[0].color === '#000000' && shade[1].color === '#FFFFFF' && shade[0].x > shade[1].x);
+const doors = drawn(Object.assign(WD.create('doors'), { x: 0, y: 0, w: 1040, h: 142, entities: ['Front', 'A Yard Garage Door Too'].concat(Array(4).fill('Back')).map((name) => ({ entity: 'x.' + name, name })) }));
+assert(doors.some((c) => c.text === 'A Yard Garage Door Too') && new Set(doors.filter((c) => c.y < 40).map((c) => c.size)).size === 1);
+// Event text stays inside its own day
+for (const c of WD.render({ ...screen, widgets: [Object.assign(WD.create('calendar'), { x: 0, y: 0, w: 1080, h: 900, entities: [{ entity: 'calendar.a' }] })] },
+  { calendars: { 'calendar.a': [{ summary: 'DM band abcde concert call time at the school', start: at(23, 17), end: at(23, 19) }] } }, now, host)) {
+  if (c.op === 'text' && c.align === 'left') assert(c.x + host.measure(c.text, '', c.size) < 4 * 1080 / 7 - 2, c.text);
+}
 // Stopping before the edge
 const many = events(23, 60), low = { resize: 'up', y: 1220 }; // its bottom is on the bottom edge
 const near = (a, b) => assert(Math.abs(a - b) < 0.01, a + ' is not ' + b);

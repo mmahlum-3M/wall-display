@@ -17,7 +17,7 @@ var WD = (function () {
     options: [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['700', 'Bold']] };
   var ALIGN = { key: 'align', label: 'Text position in its box', type: 'select', value: 'center',
     options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] };
-  var STYLE = [COLOR, FONT, WEIGHT];
+  var STYLE = [COLOR, FONT, WEIGHT, { key: 'shadow', label: 'Shadow, for text over photos', type: 'bool', value: false }];
   var FIT = { key: 'fit', label: 'Fit', type: 'select', value: 'fill',
     options: [['fill', 'Fill (crop edges)'], ['fit', 'Whole picture']] };
   var ICONS = [['', 'None'], ['bulb', 'Light bulb'], ['power', 'Power'], ['lock', 'Lock'], ['garage', 'Garage'],
@@ -45,7 +45,8 @@ var WD = (function () {
       { key: 'units', label: 'Show unit', type: 'bool', value: true },
       { key: 'friendly', label: 'Friendly wording', type: 'bool', value: true },
       { key: 'wording', label: 'Own wording, like on=Busy, off=Free', type: 'text', value: '' },
-      { key: 'icon', label: 'Icon', type: 'select', value: '', options: ICONS }].concat(STYLE, ALIGN) },
+      { key: 'icon', label: 'Icon', type: 'select', value: '', options: ICONS },
+      { key: 'iconSide', label: 'Icon position', type: 'select', value: 'left', options: [['left', 'Before the text'], ['right', 'After the text']] }].concat(STYLE, ALIGN) },
     button: { name: 'Button', w: 0.28, h: 0.09, props: [
       { key: 'action', label: 'When tapped', type: 'select', value: 'toggle', options: [
         ['toggle', 'Turn on or off'], ['on', 'Turn on'], ['off', 'Turn off'], ['run', 'Run scene, script or automation'],
@@ -271,6 +272,12 @@ var WD = (function () {
       var c = { op: 'text', x: x, y: y, text: text, font: st.font, size: size,
         weight: +st.weight || 400, color: st.color, align: align || 'left', alpha: 1 };
       if (extra) for (var k in extra) c[k] = extra[k];
+      if (this.shadow) {
+        var s = {}, by = Math.max(1, size * 0.035);
+        for (k in c) s[k] = c[k];
+        s.x += by; s.y += by; s.color = '#000000'; s.alpha = 0.6 * c.alpha;
+        this.out.push(s);
+      }
       this.out.push(c);
     },
     width: function (st, size, text) { // widths are remembered: a full calendar asks for hundreds
@@ -287,10 +294,14 @@ var WD = (function () {
     },
     icon: function (name, x, y, s, color, night) {
       var self = this;
-      icon(name, night).forEach(function (i) {
-        self.out.push({ op: 'path', x: x, y: y, s: s / 100, d: i.fill || i.stroke, fill: !!i.fill,
-          lw: i.lw || 0, color: i.color || color, alpha: i.alpha || 1 });
-      });
+      var put = function (by, shade) {
+        icon(name, night).forEach(function (i) {
+          self.out.push({ op: 'path', x: x + by, y: y + by, s: s / 100, d: i.fill || i.stroke, fill: !!i.fill,
+            lw: i.lw || 0, color: shade || i.color || color, alpha: (i.alpha || 1) * (shade ? 0.4 : 1) });
+        });
+      };
+      if (this.shadow) put(Math.max(1, s * 0.025), '#000000');
+      put(0);
     },
     // Largest size at which text fits in w x h, by capital height.
     fit: function (st, text, w, h) {
@@ -301,11 +312,11 @@ var WD = (function () {
       while (text && this.width(st, size, text + '…') > w) text = text.slice(0, -1);
       return text.replace(/\s+$/, '') + '…';
     },
-    wrap: function (st, size, text, w, max) {
+    wrap: function (st, size, text, w, max, indent) { // indent: room taken at the start of the first row
       var rows = [], row = '', words = text.split(/\s+/);
       for (var i = 0; i < words.length; i++) {
         var next = row ? row + ' ' + words[i] : words[i];
-        if (row && this.width(st, size, next) > w) {
+        if (row && this.width(st, size, next) > w - (rows.length ? 0 : indent || 0)) {
           if (rows.length === max - 1) { row = row + ' ' + words.slice(i).join(' '); break; }
           rows.push(row);
           row = words[i];
@@ -313,7 +324,7 @@ var WD = (function () {
       }
       rows.push(row);
       var self = this;
-      return rows.map(function (r) { return self.clipText(st, size, r, w); });
+      return rows.map(function (r, i) { return self.clipText(st, size, r, w - (i ? 0 : indent || 0)); });
     }
   };
 
@@ -359,8 +370,9 @@ var WD = (function () {
       if (!o.icon) return line(p, o, text);
       var size = p.fit(o, text, o.w - o.h * 1.15, o.h), w = p.width(o, size, text);
       var side = Math.min(o.h, p.cap(o, size) * 1.15), x = startX(o, w + side * 1.3);
-      p.icon(o.icon, x, o.y + (o.h - side) / 2, side, o.color);
-      p.text(o, x + side * 1.3, o.y + (o.h + p.cap(o, size)) / 2, size, text);
+      var after = o.iconSide === 'right';
+      p.icon(o.icon, after ? x + w + side * 0.3 : x, o.y + (o.h - side) / 2, side, o.color);
+      p.text(o, after ? x : x + side * 1.3, o.y + (o.h + p.cap(o, size)) / 2, size, text);
     },
     weather: function (p, o, data, now) {
       var s = stateOf(data, o.entity), text = num(s && s.attributes.temperature) + '°';
@@ -382,7 +394,9 @@ var WD = (function () {
         p.text(o, cx, o.y + o.h * 0.13, size, isToday ? 'Today' : DAYS[d.getDay()].slice(0, 3), 'center');
         p.icon(f ? f.condition : '?', cx - side / 2, o.y + o.h * 0.22, side, o.color);
         if (f && isNum(f.precipitation_probability)) {
-          p.text(o, cx, o.y + o.h * 0.75, size * 0.8, num(f.precipitation_probability) + '%', 'center', { alpha: 0.8 });
+          var rain = num(f.precipitation_probability) + '%', rs = size * 0.8, drop = rs * 0.8, rw = p.width(o, rs, rain), rx = cx - (rw + drop) / 2;
+          p.icon('drop', rx, o.y + o.h * 0.75 - (p.cap(o, rs) + drop) / 2, drop, o.color);
+          p.text(o, rx + drop, o.y + o.h * 0.75, rs, rain, 'left', { alpha: 0.8 });
         }
         p.text(o, cx, o.y + o.h * 0.97, size, num(f && f.temperature) + '  ' + num(f && f.templow), 'center');
       }
@@ -391,11 +405,15 @@ var WD = (function () {
       var n = o.entities.length;
       if (!n) return line(p, o, 'Add doors in the settings');
       var cw = o.w / n, size = Math.min(o.h * 0.19, cw * 0.13), side = Math.min(o.h * 0.4, cw * 0.6);
+      var nameOf = function (e) { var s = stateOf(data, e.entity); return e.name || (s && s.attributes.friendly_name) || e.entity; };
+      // Shrink all the names alike so the longest fits; below 60 % it is cut off instead.
+      var small = size;
+      o.entities.forEach(function (e) { small = Math.min(small, size * cw * 0.94 / (p.width(o, size, nameOf(e)) || 1)); });
+      small = Math.max(small, size * 0.6);
       o.entities.forEach(function (e, i) {
         var s = stateOf(data, e.entity), st = doorState(s), cx = o.x + cw * (i + 0.5);
         var look = { font: o.font, weight: o.weight, color: st === 'Closed' ? o.color : o.openColor };
-        var name = e.name || (s && s.attributes.friendly_name) || e.entity;
-        p.text(look, cx, o.y + o.h * 0.17, size, p.clipText(look, size, name, cw * 0.96), 'center');
+        p.text(look, cx, o.y + o.h * 0.17, small, p.clipText(look, small, nameOf(e), cw * 0.96), 'center');
         p.icon(st, cx - side / 2, o.y + o.h * 0.51 - side / 2, side, look.color);
         p.text(look, cx, o.y + o.h * 0.94, size * 1.1, st, 'center');
       });
@@ -489,7 +507,7 @@ var WD = (function () {
   function eventsByDay(o, data, first, days, now) {
     var out = [], i;
     for (i = 0; i < days; i++) out.push([]);
-    o.entities.forEach(function (c) {
+    o.entities.forEach(function (c, order) {
       ((data.calendars && data.calendars[c.entity]) || []).forEach(function (e) {
         var allDay = !!e.start.date;
         var from = allDay ? localDate(e.start.date) : new Date(e.start.dateTime);
@@ -499,13 +517,17 @@ var WD = (function () {
           var day = addDays(first, k), next = addDays(first, k + 1);
           if (from < next && (to > day || (from >= day && to <= from))) {
             out[k].push({ allDay: allDay || (from <= day && to >= next), text: e.summary || 'Busy', color: c.color || '#7CB342',
-              from: from >= day ? from : null, to: to < next ? to : null, sort: from.getTime() });
+              from: from >= day ? from : null, to: to < next ? to : null, sort: from.getTime(), end: to.getTime(), order: order });
           }
         }
       });
     });
     out.forEach(function (list) {
-      list.sort(function (a, b) { return (b.allDay - a.allDay) || (a.sort - b.sort) || (a.text < b.text ? -1 : 1); });
+      // All-day first, with what is new that day above long ones such as a holiday week; then by time.
+      list.sort(function (a, b) {
+        return (b.allDay - a.allDay) || (a.allDay ? b.sort - a.sort || a.end - b.end : a.sort - b.sort)
+          || a.order - b.order || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0);
+      });
     });
     return out;
   }
@@ -528,7 +550,7 @@ var WD = (function () {
       var tall = big * 1.55 + lh * 0.3;
       var items = list.map(function (e) {
         var rows = e.allDay ? p.wrap(white, size, e.text, cw - pad * 3, 2)
-          : p.wrap(o, size, '   ' + (e.from ? timeText(e.from) + ' ' : '') + e.text, cw - pad * 2, 4);
+          : p.wrap(o, size, (e.from ? timeText(e.from) + ' ' : '') + e.text, cw - pad * 3, 4, size * 0.7);
         var h = e.allDay ? rows.length * lh + lh * 0.2 : (rows.length + (e.to ? 1 : 0)) * lh + lh * 0.35;
         tall += h + lh * 0.1;
         return { e: e, rows: rows, h: h };
@@ -590,7 +612,7 @@ var WD = (function () {
         else p.rect(x + pad, top + lh * 0.38, size * 0.45, size * 0.45, e.color, size * 0.23);
         for (i = 0; i < it.rows.length; i++) {
           var indent = !e.allDay && i === 0 ? size * 0.7 : 0;
-          p.text(e.allDay ? c.white : o, x + pad * 1.4 + indent, top + lh * (i + 0.8), size, it.rows[i].replace(/^\s+/, ''));
+          p.text(e.allDay ? c.white : o, x + pad * 1.4 + indent, top + lh * (i + 0.8), size, it.rows[i]);
         }
         if (!e.allDay && e.to) p.text(o, x + pad * 1.4 + size * 0.7, top + lh * (it.rows.length + 0.75), size * 0.85, 'to ' + timeText(e.to), 'left', { alpha: 0.7 });
         top += h + lh * 0.1;
@@ -618,11 +640,13 @@ var WD = (function () {
       stretch(p, o, data, now, display);
       // Capitals fill the box of a line of text, so leave room below for letters like g.
       var spill = ['clock', 'date', 'text', 'value'].indexOf(o.type) >= 0 ? o.h * 0.4 : 0;
+      p.shadow = !!o.shadow;
       p.out.push({ op: 'clip', x: o.x, y: o.y - spill, w: o.w, h: o.h + 2 * spill });
       try { DRAW[o.type](p, o, data, now, ui); }
       catch (err) { p.text({ font: 'Sans', color: '#FF9F43' }, o.x, o.y + 30, 24, 'Cannot draw this ' + TYPES[o.type].name); }
       p.out.push({ op: 'unclip' });
     });
+    p.shadow = false;
     if (ui && ui.note && nowMs < ui.noteUntil) {
       var st = { font: 'Sans', weight: 400, color: '#FFFFFF' }, W = display.width, size = Math.min(W, display.height) * 0.03;
       p.rect(0, display.height - size * 3, W, size * 3, '#8C2F1B', 0, 0.95);

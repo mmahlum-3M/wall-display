@@ -2,7 +2,13 @@
 
 ## 0.8.0
 
+- New font: Atkinson Hyperlegible, made to be easy to read.
 - Calendars have a size setting for the dates and weekday letters.
+- All-day events that start that day come first, above long ones such as a school break.
+- Calendar text no longer runs up against the next day.
+- Long door names shrink to fit instead of being cut off.
+- Text and icons can have a shadow, for use over photos.
+- A sensor's icon can go after its text. Forecasts show a drop beside the chance of rain.
 
 ## 0.7.0
 
