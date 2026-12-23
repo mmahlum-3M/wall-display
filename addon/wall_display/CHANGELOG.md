@@ -1,9 +1,12 @@
 # Changelog
 
+## 0.12.1
+
+- The Camera piece can fade when its picture changes, for a slideshow that Home Assistant shows as a camera.
+
 ## 0.12.0
 
 - Raspberry Pi screens update themselves when you update this add-on, and go back to the version they had if the new one doesn't work.
-- The Camera piece can fade when its picture changes, for a slideshow that Home Assistant shows as a camera.
 
 ## 0.11.0
 

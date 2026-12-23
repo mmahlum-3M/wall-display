@@ -29,7 +29,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.12.0"
+VERSION = "0.12.1"
 APP = Path(__file__).resolve()
 TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
 TRIAL_SECONDS = 20  # how long a new version must work before it is kept
