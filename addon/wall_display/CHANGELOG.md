@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- New icon.
+
 ## 0.5.0
 
 - Each linked screen is now a device in Home Assistant (needs MQTT): choose its display, turn it on or off, set the brightness, and see its connection, last touch and health.
