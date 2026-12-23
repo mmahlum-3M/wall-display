@@ -38,6 +38,13 @@ class HaClient(unittest.IsolatedAsyncioTestCase):
 
         async def forecast(request):
             self.assertIn("return_response", request.query)
+            if (await request.json())["type"] == "twice_daily":
+                half = lambda at, day, temp, rain: {"datetime": at.astimezone().isoformat(), "is_daytime": day, "temperature": temp,
+                                                    "precipitation_probability": rain, "condition": "rainy" if day else "cloudy"}
+                return web.json_response({"service_response": {"weather.nws": {"forecast": [
+                    half(datetime(2026, 12, 23, 18), False, 34, 90), half(datetime(2026, 12, 24, 6), True, 41, 70),
+                    half(datetime(2026, 12, 24, 18), False, 29, 10), half(datetime(2026, 12, 25, 0), False, 28, 5),
+                    half(datetime(2026, 12, 25, 6), True, 38, 0), half(datetime(2026, 12, 25, 18), False, 22, None)]}}})
             return web.json_response({"changed_states": [], "service_response": {"weather.h": {"forecast": [{"condition": "sunny"}]}}})
 
         app = web.Application()
@@ -71,6 +78,9 @@ class HaClient(unittest.IsolatedAsyncioTestCase):
         now = datetime.fromisoformat("2026-12-21T00:00:00+05:30")
         self.assertEqual(await client.calendar("calendar.x", now, now), [{"summary": "x"}])
         self.assertEqual((await client.forecast("weather.h"))[0]["condition"], "sunny")
+        client.states["weather.nws"] = {"state": "rainy", "attributes": {"supported_features": 6}}
+        self.assertEqual([(d["temperature"], d["templow"], d["precipitation_probability"], d["condition"]) for d in await client.forecast("weather.nws")],
+                         [(None, 34, 90, "cloudy"), (41, 29, 70, "rainy"), (38, 22, 0, "rainy")])
         await live[0].close()
         await until(lambda: not client.connected)
         self.assertEqual(client.states, {})

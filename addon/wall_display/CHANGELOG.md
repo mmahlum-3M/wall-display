@@ -3,6 +3,8 @@
 ## 0.10.0
 
 - Each screen has Transition and Transition time controls in Home Assistant and under Screens. They override what the displays set, so a script can choose how a change looks.
+- The forecast works with the US National Weather Service, which gives a chance of rain.
+- Weather now can show the temperature from your own outdoor sensor.
 
 ## 0.9.0
 

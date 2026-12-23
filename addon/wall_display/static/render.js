@@ -69,7 +69,8 @@ var WD = (function () {
       { key: 'fill', label: 'Shade below the line', type: 'bool', value: true },
       { key: 'labels', label: 'Show high and low', type: 'bool', value: true }].concat(STYLE) },
     weather: { name: 'Weather now', w: 0.24, h: 0.05, props: [
-      { key: 'entity', label: 'Weather entity', type: 'entity', domain: 'weather', value: '' }
+      { key: 'entity', label: 'Weather entity', type: 'entity', domain: 'weather', value: '' },
+      { key: 'sensor', label: 'Temperature from your own sensor (blank = weather service)', type: 'entity', value: '' }
     ].concat(STYLE, ALIGN) },
     forecast: { name: 'Forecast', w: 0.42, h: 0.11, props: [
       { key: 'entity', label: 'Weather entity', type: 'entity', domain: 'weather', value: '' },
@@ -375,7 +376,8 @@ var WD = (function () {
       p.text(o, after ? x : x + side * 1.3, o.y + (o.h + p.cap(o, size)) / 2, size, text);
     },
     weather: function (p, o, data, now) {
-      var s = stateOf(data, o.entity), text = num(s && s.attributes.temperature) + '°';
+      var s = stateOf(data, o.entity), own = stateOf(data, o.sensor);
+      var text = num(o.sensor ? own && own.state : s && s.attributes.temperature) + '°';
       var side = Math.min(o.h, o.w * 0.45), size = p.fit(o, '-00°', o.w - side * 1.15, o.h * 0.75);
       var w = p.width(o, size, text), x = startX(o, w + side * 1.15);
       p.text(o, x, o.y + (o.h + p.cap(o, size)) / 2, size, text);

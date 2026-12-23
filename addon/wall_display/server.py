@@ -82,6 +82,8 @@ class App:
         for w in display.get("widgets", []):
             ids = {e.get("entity") for e in w.get("entities", [])} | {w.get("entity")}
             need["states"] |= {r["entity"] for r in w.get("rules", []) if r.get("entity")}
+            if w.get("type") == "weather" and w.get("sensor"):
+                need["states"].add(w["sensor"])
             ids.discard(None)
             ids.discard("")
             kind = {"calendar": "calendars", "forecast": "forecasts", "camera": "cameras"}.get(w.get("type"), "states")

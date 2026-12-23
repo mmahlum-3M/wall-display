@@ -86,6 +86,10 @@ A calendar's height follows its events, growing down from its top or up from its
 
 Click an empty part of a display to set how it comes in: a fade, a fade through black, a slide, or at once. **Seconds it takes** can be 0.1 to 10. It applies however the change is made: a script, a button, or the list under Screens. A screen can override it with its own **Transition** settings, under Screens or from Home Assistant. Set them before you change the display.
 
+## Chance of rain
+
+The forecast shows it when the weather service gives one. Home Assistant's default (Met.no, "Forecast Home") usually doesn't. In the US, add the National Weather Service integration and choose its weather entity for the forecast.
+
 ## Buttons, cameras and conditions
 
 - **Button** needs a touchscreen. A screen can only do what the buttons on its current display do. Use **Ask for a second tap** for locks and garage doors.

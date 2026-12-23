@@ -17,6 +17,23 @@ CORE = "http://supervisor/core"
 SOCKET = "/websocket"  # "/api/websocket" when talking to Home Assistant directly
 
 
+def whole_days(halves: list) -> list:
+    """Join separate day and night forecasts, as the US National Weather Service sends them, into days.
+
+    A day takes its low from the night that follows, and everything else from the daytime when that is there.
+    """
+    days: dict = {}
+    for half in halves:
+        date = datetime.fromisoformat(half["datetime"]).astimezone().date()
+        if half.get("is_daytime"):
+            days[date] = {**half, "templow": days.get(date, {}).get("templow")}
+        elif date in days:
+            days[date]["templow"] = half.get("temperature")
+        else:  # the day is over, so only its night is left
+            days[date] = {**half, "temperature": None, "templow": half.get("temperature")}
+    return [days[d] for d in sorted(days)]
+
+
 class HomeAssistant:
     """Uses the Supervisor's proxy, so no access token has to be created or stored."""
 
@@ -85,11 +102,14 @@ class HomeAssistant:
             return await r.json()
 
     async def forecast(self, entity: str) -> list:
+        can = self.states.get(entity, {}).get("attributes", {}).get("supported_features", 1)
+        kind = "twice_daily" if can & 4 and not can & 1 else "daily"
         async with self.http.post(CORE + "/api/services/weather/get_forecasts?return_response",
-                                  json={"entity_id": entity, "type": "daily"},
+                                  json={"entity_id": entity, "type": kind},
                                   timeout=aiohttp.ClientTimeout(total=60)) as r:
             r.raise_for_status()
-            return (await r.json())["service_response"][entity]["forecast"]
+            found = (await r.json())["service_response"][entity]["forecast"]
+        return whole_days(found) if kind == "twice_daily" else found
 
     async def history(self, entity: str, hours: int) -> list:
         end = datetime.now(timezone.utc)
