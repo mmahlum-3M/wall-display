@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Remote on a phone: test a camera pop-up on one screen.
+
 ## 0.14.2
 
 - The screen fades to black before it turns off, comes on gently, and changes brightness smoothly.

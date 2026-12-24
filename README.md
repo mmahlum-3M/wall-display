@@ -86,7 +86,7 @@ Leave out `unit` to change every screen. **Show from a script** in the builder g
 
 ## Remote on a phone
 
-Open Wall Display on a phone, in the Home Assistant app, and it shows a remote instead of the builder. Each linked screen has a switch, a picture of every display to choose from, brightness and transition. Screens you link later appear by themselves. **Open the builder** at the bottom goes to the full builder. Home Assistant shows Wall Display in the sidebar to administrators only.
+Open Wall Display on a phone, in the Home Assistant app, and it shows a remote instead of the builder. Each linked screen has a switch, a picture of every display to choose from, brightness, transition, and **Test a pop-up**, which opens one on that screen only. Screens you link later appear by themselves. **Open the builder** at the bottom goes to the full builder. Home Assistant shows Wall Display in the sidebar to administrators only.
 
 ## Placing pieces
 
