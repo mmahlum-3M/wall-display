@@ -30,13 +30,14 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.14.1"
+VERSION = "0.14.2"
 APP = Path(__file__).resolve()
 TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
 TRIAL_SECONDS = 20  # how long a new version must work before it is kept
 REFUSED_FOR = 24 * 3600  # seconds before a version that failed is tried again
 POWER_HOLD = 60  # seconds a power problem stays reported, so a short dip is not missed
 STALE_AFTER = 60  # seconds without a connection before sensor values are blanked
+FADE_OFF, FADE_ON, DIM = 6, 3, 2  # seconds to go dark before the screen turns off, to come on, and to change brightness
 RISE_WAIT, RISE = 1, 4  # seconds until a slideshow's photo fades in after the screen came on, and how long that takes
 PHOTO_WAIT = 3  # seconds a change of display waits for its first photo
 PHOTO_CACHE = 1024 ** 3
@@ -441,6 +442,10 @@ class Screen(QWidget):
         super().__init__()
         self.link, self.turned, self.panel = link, rotate, panel
         self.on, self.brightness = True, 100
+        self.shine = 100.0  # how bright the picture is drawn now, on its way to what was asked for
+        self.glide: tuple | None = None
+        self.gliding = QTimer(self, interval=33, timerType=Qt.PreciseTimer)
+        self.gliding.timeout.connect(self.move_shine)
         if panel:
             panel.set(True, 100)
         self.text = TextTools()
@@ -545,7 +550,7 @@ class Screen(QWidget):
 
     def live_step(self) -> None:
         """Move the lights and snow on, and repaint only the parts of the screen where they changed."""
-        if not self.on or self.change or not self.isVisible() or self.window().isMinimized():
+        if self.shine <= 0 or self.change or not self.isVisible() or self.window().isMinimized():
             return
         self.move_live()
 
@@ -713,14 +718,31 @@ class Screen(QWidget):
 
     def set_screen(self, on: bool, brightness: int) -> None:
         if (on, brightness) != (self.on, self.brightness):
-            if on and not self.on:
+            if on and self.shine <= 0:
                 self.woke = time.monotonic()
                 for cam in self.cameras.values():
                     cam["asked"] = -1e9  # the picture is from before the screen went off
+                self.redraw()
+            seconds = FADE_OFF if not on else DIM if self.on else FADE_ON
             self.on, self.brightness = on, brightness
-            if self.panel:
-                self.panel.set(on, brightness)
-            self.redraw()
+            if self.panel and on:
+                self.panel.set(True, brightness)
+            to = 0 if not on else 100 if self.panel and self.panel.light else brightness
+            self.glide = self.shine, to, time.monotonic(), seconds
+            self.gliding.start()
+            self.move_shine()
+
+    def move_shine(self) -> None:
+        """Brighten or darken the picture a little at a time, so that it goes smoothly."""
+        since, to, start, seconds = self.glide
+        part = min(1, (time.monotonic() - start) / seconds)
+        # Even steps for the eye, which sees more difference in the dark.
+        self.shine = (since ** 0.5 + (to ** 0.5 - since ** 0.5) * part) ** 2 if part < 1 else to
+        if part == 1:
+            self.gliding.stop()
+            if not self.on and self.panel:
+                self.panel.set(False, self.brightness)
+        self.update()
 
     def show_note(self, text: str) -> None:
         if self.engine:
@@ -759,7 +781,7 @@ class Screen(QWidget):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
         p.fillRect(self.rect(), Qt.black)
-        if not self.on:
+        if self.shine <= 0:
             self.end_change()
         elif not self.change or not self.paint_change(p):
             self.scene(p, event.region())
@@ -848,8 +870,8 @@ class Screen(QWidget):
                 p.restore()
                 if n < len(moving):
                     self.draw_live(p, self.live.get(moving[n]), region)
-        if self.brightness < 100 and not (self.panel and self.panel.light):
-            p.setOpacity(1 - self.brightness / 100)
+        if self.shine < 100:
+            p.setOpacity(1 - self.shine / 100)
             p.fillRect(QRectF(0, 0, dw, dh), Qt.black)
 
     def start_pictures(self) -> None:

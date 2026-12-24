@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2
+
+- The screen fades to black before it turns off, comes on gently, and changes brightness smoothly.
+
 ## 0.14.1
 
 - Snow no longer stops for a moment every second on a Raspberry Pi whose display also has a calendar.
