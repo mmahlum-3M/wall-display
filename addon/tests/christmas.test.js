@@ -23,8 +23,19 @@ for (const [type, more] of [['lights', {}], ['lights', { where: 'top', colors: '
   assert.deepEqual(one, again); assert.notDeepEqual(one, later);
   assert.ok(one.parts.length && one.parts.every((p) => inside(p.box) && p.cmds.every((c) => c.alpha >= 0 && c.alpha <= 1 && !JSON.stringify(c).includes('null'))));
   if (type === 'lights') { WD.live(t); assert.equal(JSON.parse(WD.live(t + 1))[0], 0); }
+  // The Pi: sprites once, then only where they are; together they are the same picture as the builder's
+  const first = JSON.parse(WD.motion(t))[0], then = JSON.parse(WD.motion(t + 1000))[0];
+  assert.ok(first.sprites.length && !then.sprites && then.moves.length === first.moves.length);
+  one.parts.forEach((p, k) => { const [n, x, y, a] = first.moves.slice(k * 4), s = first.sprites[n];
+    assert.deepEqual(p.box, [s.box[0] + x, s.box[1] + y, s.box[2], s.box[3]]);
+    p.cmds.forEach((c, m) => assert.ok(c.x === s.cmds[m].x + x && c.y === s.cmds[m].y + y && Math.abs(c.alpha - s.cmds[m].alpha * a) < 1e-9)); });
+  if (type === 'lights') assert.equal(JSON.parse(WD.motion(t + 1001))[0], 0);
+  WD.setDisplay(JSON.stringify(d)); assert.ok(JSON.parse(WD.motion(t + 1002))[0].sprites, 'again for a new display');
+  const whole = JSON.parse(WD.frame(t, host, true)).cmds, short = JSON.parse(WD.frame(t, host, true)).cmds;
+  assert.equal(short.filter((c) => c.op === 'same').length, type === 'lights' ? 1 : 0);
+  assert.deepEqual(whole.filter((c) => c.op === 'live'), short.filter((c) => c.op === 'live'));
   const frame = JSON.parse(WD.frame(t, host)); // the Pi: moving parts apart, still parts once a second
-  assert.ok(frame.pace >= 50 && frame.wait > 100 || t % 1000 > 900);
+  assert.ok(frame.pace >= 30 && frame.wait > 100 || t % 1000 > 900);
   assert.equal(frame.cmds.filter((c) => c.op === 'live').length, 1); assert.ok(!frame.cmds.some((c) => c.op === 'glow'));
   assert.ok(WD.render(d, {}, t, host).some((c) => c.op === 'glow')); assert.ok(WD.wait(d, t) <= 100); // the builder: all at once
 }

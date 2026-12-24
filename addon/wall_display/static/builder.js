@@ -397,7 +397,8 @@ function entityList(w, p) {
       if (!p.named) return line;
       const name = h('input', { value: e.name || '', placeholder: 'Name to show', style: 'width:100%;margin-bottom:4px' });
       name.oninput = () => { e.name = name.value; change('name' + i, false); };
-      return h('div', { style: 'margin-bottom:10px' }, name, line);
+      const lock = p.locks && row('Its lock', select([['', 'None'], ...entityOptions('lock')], e.lock || '', (v) => { if (v) e.lock = v; else delete e.lock; done(); }));
+      return h('div', { style: 'margin-bottom:10px' }, name, line, ...(lock ? [lock] : []));
     }),
     h('div', { className: 'buttons' }, h('button', { textContent: 'Add', onclick: () => {
       const free = options.find(([o]) => !list.some((e) => e.entity === o));

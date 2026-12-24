@@ -85,7 +85,7 @@ class App:
         need = {"states": {"sun.sun"}, "forecasts": set(), "calendars": set(), "photos": set(),
                 "history": set(), "cameras": set()}
         for w in display.get("widgets", []):
-            ids = {e.get("entity") for e in w.get("entities", [])} | {w.get("entity")}
+            ids = {e.get(k) for e in w.get("entities", []) for k in ("entity", "lock")} | {w.get("entity")}
             need["states"] |= {r["entity"] for r in w.get("rules", []) if r.get("entity")}
             if w.get("type") == "weather" and w.get("sensor"):
                 need["states"].add(w["sensor"])

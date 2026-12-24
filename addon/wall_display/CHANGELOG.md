@@ -3,6 +3,10 @@
 ## 0.14.0
 
 - Raspberry Pi screens report when their power supply is too weak: Power problem turns on during a dip and for a minute after, and Power problem since restart stays on until the Pi restarts.
+- Snow and lights move smoothly on a Raspberry Pi and take about half the work.
+- Doors: a door can show its lock, as a small padlock after Open or Closed. Choose it under the door in the builder.
+- New padlock icon.
+- A wind condition that the National Weather Service cuts short shows the wind icon instead of a question mark.
 
 ## 0.13.1
 

@@ -77,8 +77,8 @@ var WD = (function () {
       { key: 'entity', label: 'Weather entity', type: 'entity', domain: 'weather', value: '' },
       { key: 'days', label: 'Days', type: 'number', value: 4, min: 1, max: 10 }].concat(STYLE) },
     doors: { name: 'Doors', w: 0.95, h: 0.07, props: [
-      { key: 'entities', label: 'Doors and windows', type: 'entities', named: true, value: [] },
-      { key: 'openColor', label: 'Open / unknown color', type: 'color', value: '#FF9F43' }
+      { key: 'entities', label: 'Doors and windows', type: 'entities', named: true, locks: true, value: [] },
+      { key: 'openColor', label: 'Open / unlocked / unknown color', type: 'color', value: '#FF9F43' }
     ].concat(STYLE) },
     calendar: { name: 'Calendar', w: 1, h: 0.48, props: [
       { key: 'entities', label: 'Calendars', type: 'entities', domain: 'calendar', colored: true, value: [] },
@@ -150,6 +150,8 @@ var WD = (function () {
     return 'Unknown';
   }
 
+  // Padlock for a door's lock. On its way or jammed counts as unlocked; not known gets the question mark.
+  function lockIcon(s) { return !s || missing(s.state) ? '?' : s.state === 'locked' ? 'lock' : 'unlocked'; }
   // Picture for a door, garage door or window, by the kind of sensor. Unknown gets the question mark.
   function doorIcon(s, state) {
     if (state === 'Unknown') return '?';
@@ -244,6 +246,7 @@ var WD = (function () {
     var top = { fill: cloud(8, 4, 84) };
     var rain = [[32, 68, 27, 84], [53, 68, 48, 84], [74, 68, 69, 84]];
     var bolt = { stroke: [['M', 54, 64], ['L', 43, 79], ['L', 57, 79], ['L', 46, 95]], lw: 5 };
+    if (/^wind(?!ow)/.test(name)) name = 'windy'; // the National Weather Service sometimes says just "wind_"
     switch (name) {
       case 'sunny': return sun(50, 50, 23);
       case 'clear-night': return [{ fill: moon(50, 50, 36) }];
@@ -258,15 +261,18 @@ var WD = (function () {
       case 'lightning': return [top, bolt];
       case 'lightning-rainy': return [top, bolt, { stroke: lines([[28, 68, 23, 84], [78, 68, 73, 84]]), lw: 5 }];
       case 'fog': return [top, { stroke: lines([[12, 68, 88, 68], [22, 80, 78, 80], [12, 92, 88, 92]]), lw: 5 }];
-      case 'windy': case 'windy-variant': return [{ lw: 6, stroke: [
+      case 'windy': return [{ lw: 6, stroke: [
         ['M', 8, 38], ['L', 62, 38], ['A', 62, 28, 10, 90, -130],
         ['M', 8, 54], ['L', 82, 54], ['A', 82, 44, 10, 90, -130],
         ['M', 8, 70], ['L', 54, 70], ['A', 54, 80, 10, -90, 130]] }];
       case 'bulb': return [{ fill: [['M', 36, 70], ['C', 36, 58, 20, 54, 20, 34], ['A', 50, 34, 30, 180, 360],
         ['C', 80, 54, 64, 58, 64, 70], ['Z']] }, { stroke: lines([[39, 81, 61, 81], [44, 93, 56, 93]]), lw: 7 }];
       case 'power': return [{ stroke: [['M', 29.8, 27], ['A', 50, 54, 34, -127, -413], ['M', 50, 10], ['L', 50, 50]], lw: 9 }];
-      case 'lock': return [{ fill: [['M', 20, 46], ['L', 80, 46], ['L', 80, 94], ['L', 20, 94], ['Z']] },
-        { stroke: [['M', 32, 46], ['L', 32, 28], ['A', 50, 28, 18, 180, 360], ['L', 68, 46]], lw: 9 }];
+      case 'lock': case 'unlocked': return [{ fill: [['M', 27, 44], ['L', 73, 44], ['C', 80, 44, 84, 48, 84, 55], ['L', 84, 85], ['C', 84, 92, 80, 96, 73, 96],
+          ['L', 27, 96], ['C', 20, 96, 16, 92, 16, 85], ['L', 16, 55], ['C', 16, 48, 20, 44, 27, 44], ['Z']] },
+        { stroke: name === 'lock' ? [['M', 31, 44], ['L', 31, 26], ['A', 50, 26, 19, 180, 360], ['L', 69, 44]]
+          : [['M', 31, 44], ['L', 31, 24], ['A', 50, 24, 19, 180, 335]], lw: 10 },
+        { fill: circle(50, 65, 7), color: '#000000' }, { stroke: lines([[50, 66, 50, 80]]), lw: 6, color: '#000000' }];
       case 'garage': return [{ stroke: [['M', 10, 90], ['L', 10, 40], ['L', 50, 12], ['L', 90, 40], ['L', 90, 90]], lw: 8 },
         { stroke: lines([[28, 54, 72, 54], [28, 71, 72, 71], [28, 88, 72, 88]]), lw: 8 }];
       case 'play': return [{ fill: [['M', 24, 10], ['L', 86, 50], ['L', 24, 90], ['Z']] }];
@@ -288,6 +294,7 @@ var WD = (function () {
         { fill: [['M', 22, 6], ['L', 56, 20], ['L', 56, 100], ['L', 22, 94], ['Z']] }, { fill: circle(48, 60, 4.5), color: '#000000' }];
       case 'window': return [{ stroke: [['M', 18, 8], ['L', 82, 8], ['L', 82, 92], ['L', 18, 92], ['Z']].concat(lines([[18, 50, 82, 50], [50, 8, 50, 92]])), lw: 7 }];
       case 'window-open': return [{ stroke: [['M', 18, 8], ['L', 82, 8], ['L', 82, 92], ['L', 18, 92], ['Z']].concat(lines([[18, 40, 82, 40], [18, 52, 82, 52]])), lw: 7 }];
+      case 'exceptional': return [{ stroke: circle(50, 50, 47).concat(lines([[50, 24, 50, 56]])), lw: 7 }, { fill: circle(50, 74, 6) }];
       default: return [{ stroke: circle(50, 50, 47), lw: 5 }, // question mark
         { stroke: [['M', 36, 40], ['A', 50, 40, 14, 180, 395], ['C', 57, 53, 50, 54, 50, 62]], lw: 6 },
         { fill: circle(50, 75, 4.5) }];
@@ -405,38 +412,70 @@ var WD = (function () {
     var at = function (a, v) { return s.at(u + a * z, v * z); }, c = function (a, b, d) { return ['C'].concat(a, b, d); };
     return [['M'].concat(at(-0.13, 0.36)), c(at(-0.38, 0.5), at(-0.34, 0.82), at(0, 1.1)), c(at(0.34, 0.82), at(0.38, 0.5), at(0.13, 0.36)), ['Z']];
   }
+  // sprites: what moves, drawn around its own middle. moves: where each one is now, as sprite, x, y, strength, and so on.
   var LIVE = {
-    lights: function (o, t) {
-      var out = [], z = Math.max(8, +o.size || 42), colors = BULBS[o.colors] || BULBS.classic, pace = o.speed === 'fast' ? 0.45 : 1;
-      strings(o).forEach(function (s) {
-        s.bulbs.forEach(function (b) {
-          var color = colors[b.n % colors.length], long = (3.5 + 4 * chance(b.n, 1)) * pace;
-          var wave = 0.5 + 0.5 * Math.sin(2 * Math.PI * (t / 1000 / long + chance(b.n, 2)));
-          var on = o.speed === 'still' ? 1 : Math.round((0.12 + 0.88 * wave) * 20) / 20; // in steps, so not every bulb changes each time
-          var c = s.at(b.u, 0.7 * z), r = z * 1.05, shine = s.at(b.u - 0.09 * z, 0.62 * z), q = z * 0.07;
-          out.push({ box: [c[0] - r, c[1] - r, 2 * r, 2 * r], cmds: [
-            { op: 'glow', x: c[0], y: c[1], r: r, core: 0, color: color, alpha: 0.6 * on },
-            { op: 'path', x: 0, y: 0, s: 1, d: b.glass, fill: true, lw: 0, color: color, alpha: on },
-            { op: 'glow', x: shine[0], y: shine[1], r: 2.4 * q, core: 0.2, color: '#FFFFFF', alpha: 0.75 * on }] });
+    lights: {
+      sprites: function (o) {
+        var out = [], z = Math.max(8, +o.size || 42), colors = BULBS[o.colors] || BULBS.classic;
+        strings(o).forEach(function (s) {
+          s.bulbs.forEach(function (b) {
+            var c = s.at(b.u, 0.7 * z), r = z * 1.05, shine = s.at(b.u - 0.09 * z, 0.62 * z), q = z * 0.07, color = colors[b.n % colors.length];
+            out[b.n] = { box: [c[0] - r, c[1] - r, 2 * r, 2 * r], cmds: [
+              { op: 'glow', x: c[0], y: c[1], r: r, core: 0, color: color, alpha: 0.6 },
+              { op: 'path', x: 0, y: 0, s: 1, d: b.glass, fill: true, lw: 0, color: color, alpha: 1 },
+              { op: 'glow', x: shine[0], y: shine[1], r: 2.4 * q, core: 0.2, color: '#FFFFFF', alpha: 0.75 }] };
+          });
         });
-      });
-      return out;
-    },
-    snow: function (o, t) {
-      var out = [], many = Math.max(1, Math.min(300, +o.amount || 60)), size = Math.max(2, +o.size || 10), pace = o.speed === 'fast' ? 2.2 : 1;
-      var bright = Math.max(0.05, Math.min(1, (+o.opacity || 80) / 100));
-      for (var i = 0; i < many; i++) {
-        var near = chance(i, 3), r = size * (0.35 + 0.65 * near), way = o.h + 2 * r; // near flakes are larger and fall faster
-        var gone = t / 1000 * (22 + 34 * near) * pace + chance(i, 4) * way, turn = Math.floor(gone / way);
-        var x = o.x + chance(i + turn % 997 * 7, 5) * o.w + Math.sin(t / 1000 * (0.25 + 0.4 * chance(i, 6)) + 6.3 * chance(i, 7)) * size * 2.2;
-        var y = o.y - r + gone % way;
-        x = Math.round(x * 10) / 10; y = Math.round(y * 10) / 10;
-        out.push({ box: [x - r, y - r, 2 * r, 2 * r], cmds: [{ op: 'glow', x: x, y: y, r: r, core: 0.35, color: '#FFFFFF', alpha: bright * (0.45 + 0.55 * near) }] });
+        return out;
+      },
+      moves: function (o, t) {
+        var out = [], pace = o.speed === 'fast' ? 0.45 : 1;
+        strings(o).forEach(function (s) {
+          s.bulbs.forEach(function (b) {
+            var long = (3.5 + 4 * chance(b.n, 1)) * pace, wave = 0.5 + 0.5 * Math.sin(2 * Math.PI * (t / 1000 / long + chance(b.n, 2)));
+            out.push(b.n, 0, 0, o.speed === 'still' ? 1 : Math.round((0.12 + 0.88 * wave) * 20) / 20); // in steps, so not every bulb changes each time
+          });
+        });
+        return out;
       }
-      return out;
+    },
+    snow: {
+      sprites: function (o) {
+        var out = [], many = flakes(o), bright = Math.max(0.05, Math.min(1, (+o.opacity || 80) / 100));
+        for (var i = 0; i < many; i++) {
+          var near = chance(i, 3), r = Math.max(2, +o.size || 10) * (0.35 + 0.65 * near); // near flakes are larger and fall faster
+          out.push({ box: [-r, -r, 2 * r, 2 * r], cmds: [{ op: 'glow', x: 0, y: 0, r: r, core: 0.35, color: '#FFFFFF', alpha: bright * (0.45 + 0.55 * near) }] });
+        }
+        return out;
+      },
+      moves: function (o, t) {
+        var out = [], many = flakes(o), size = Math.max(2, +o.size || 10), pace = o.speed === 'fast' ? 2.2 : 1;
+        for (var i = 0; i < many; i++) {
+          var near = chance(i, 3), r = size * (0.35 + 0.65 * near), way = o.h + 2 * r;
+          var gone = t / 1000 * (22 + 34 * near) * pace + chance(i, 4) * way, turn = Math.floor(gone / way);
+          var x = o.x + chance(i + turn % 997 * 7, 5) * o.w + Math.sin(t / 1000 * (0.25 + 0.4 * chance(i, 6)) + 6.3 * chance(i, 7)) * size * 2.2;
+          out.push(i, Math.round(x * 100) / 100, Math.round((o.y - r + gone % way) * 100) / 100, 1);
+        }
+        return out;
+      }
     }
   };
-  var PACE = { lights: 100, snow: 50 };
+  function flakes(o) { return Math.max(1, Math.min(300, +o.amount || 60)); }
+  // The same as whole drawing commands, for the builder.
+  function moving(o, t) {
+    var sprites = LIVE[o.type].sprites(o), moves = LIVE[o.type].moves(o, t), out = [];
+    for (var k = 0; k < moves.length; k += 4) {
+      var s = sprites[moves[k]], x = moves[k + 1], y = moves[k + 2];
+      out.push({ box: [s.box[0] + x, s.box[1] + y, s.box[2], s.box[3]], cmds: s.cmds.map(function (c) {
+        var d = {}, key;
+        for (key in c) d[key] = c[key];
+        d.x += x; d.y += y; d.alpha *= moves[k + 3];
+        return d;
+      }) });
+    }
+    return out;
+  }
+  var PACE = { lights: 100, snow: 33 };
   // Milliseconds between steps of what moves on this display, or 0 when nothing does.
   function pace(display) {
     return display.widgets.reduce(function (least, w) {
@@ -553,7 +592,9 @@ var WD = (function () {
         var look = { font: o.font, weight: o.weight, color: st === 'Closed' ? o.color : o.openColor };
         p.text(look, cx, o.y + o.h * 0.17, small, p.clipText(look, small, nameOf(e), cw * 0.96), 'center');
         p.icon(doorIcon(s, st), cx - side / 2, o.y + o.h * 0.51 - side / 2, side, look.color);
-        p.text(look, cx, o.y + o.h * 0.94, size * 1.1, st, 'center');
+        var bolt = e.lock && lockIcon(stateOf(data, e.lock)), key = bolt ? size * 1.05 : 0, word = p.width(look, size * 1.1, st);
+        p.text(look, cx - key * 0.65, o.y + o.h * 0.94, size * 1.1, st, 'center');
+        if (bolt) p.icon(bolt, cx - key * 0.65 + word / 2 + key * 0.3, o.y + o.h * 0.94 - key * 0.93, key, bolt === 'lock' ? o.color : o.openColor);
       });
     },
     calendar: calendar,
@@ -802,21 +843,26 @@ var WD = (function () {
   }
 
   // apart: leave what moves to the host, which asks for it with live()
-  function render(display, data, nowMs, host, ui, apart) {
+  // kept: what the host still has of pieces that need much drawing but seldom change; it gets { op: 'same' } for those
+  function render(display, data, nowMs, host, ui, apart, kept) {
     var p = new Painter(host), now = new Date(nowMs);
     p.rect(0, 0, display.width, display.height, display.background || '#000000');
     display.widgets.forEach(function (w, i) {
       var o = DRAW[w.type] && settle(w, data);
       if (!o) return;
       o.index = i;
+      var key = kept && o.type === 'lights' && JSON.stringify(o);
+      if (key && kept[i] === key) { p.out.push({ op: 'same', index: i }, { op: 'live', index: i }); return; }
+      if (key) kept[i] = key;
       stretch(p, o, data, now, display);
       // Capitals fill the box of a line of text, so leave room below for letters like g.
       var spill = ['clock', 'date', 'text', 'value', 'countdown'].indexOf(o.type) >= 0 ? o.h * 0.4 : 0;
       p.shadow = !!o.shadow;
       p.out.push({ op: 'clip', x: o.x, y: o.y - spill, w: o.w, h: o.h + 2 * spill });
+      if (key) p.out[p.out.length - 1].keep = i;
       try { DRAW[o.type](p, o, data, now, ui); }
       catch (err) { p.text({ font: 'Sans', color: '#FF9F43' }, o.x, o.y + 30, 24, 'Cannot draw this ' + TYPES[o.type].name); }
-      if (LIVE[o.type] && !apart) LIVE[o.type](o, nowMs).forEach(function (part) { p.out.push.apply(p.out, part.cmds); });
+      if (LIVE[o.type] && !apart) moving(o, nowMs).forEach(function (part) { p.out.push.apply(p.out, part.cmds); });
       p.out.push({ op: 'unclip' });
       if (LIVE[o.type] && apart) p.out.push({ op: 'live', index: i });
     });
@@ -848,12 +894,12 @@ var WD = (function () {
   }
 
   // For the Pi: keep the parsed data here instead of passing it every second.
-  var cur = { display: null, data: {}, ui: {} };
+  var cur = { display: null, data: {}, ui: {}, sent: {}, kept: {} };
   return {
     TYPES: TYPES, create: create, render: render, bounds: bounds, stopLine: stopLine, wait: wait,
     forgetWidths: function () { widths = {}; widthCount = 0; }, // after fonts change
     doorState: doorState, holds: holds, friendly: friendly,
-    setDisplay: function (json) { cur.display = JSON.parse(json); cur.ui.armed = cur.ui.tapped = -1; },
+    setDisplay: function (json) { cur.display = JSON.parse(json); cur.sent = {}; cur.kept = {}; cur.ui.armed = cur.ui.tapped = -1; },
     note: function (text, nowMs) { cur.ui.note = text; cur.ui.noteUntil = nowMs + 5000; },
     // A tap at x, y. Returns the button's action as JSON, or '' when there is nothing to do.
     tap: function (x, y, nowMs) {
@@ -876,17 +922,32 @@ var WD = (function () {
       return '';
     },
     setData: function (json) { cur.data = JSON.parse(json); },
-    frame: function (nowMs, host) {
-      return JSON.stringify({ wait: wait(cur.display, nowMs, true), pace: pace(cur.display), cmds: render(cur.display, cur.data, nowMs, host, cur.ui, true) });
+    frame: function (nowMs, host, keep) {
+      return JSON.stringify({ wait: wait(cur.display, nowMs, true), pace: pace(cur.display), cmds: render(cur.display, cur.data, nowMs, host, cur.ui, true, keep && cur.kept) });
     },
-    // What moves, by the index of its piece; 0 when it is as it was the time before. { index: { clip: [x, y, w, h], parts: [{ box, cmds }] } }
+    // For players before 0.14: what moves, by the index of its piece; 0 when it is as it was the time before. { index: { clip: [x, y, w, h], parts: [{ box, cmds }] } }
     live: function (nowMs, all) {
       var out = {}, every = Math.floor(nowMs / PACE.lights), same = !all && every === cur.lit;
       cur.lit = every;
       cur.display.widgets.forEach(function (w, i) {
         var o = LIVE[w.type] && settle(w, cur.data);
         if (o && w.type === 'lights' && same) out[i] = 0;
-        else if (o) out[i] = { clip: [o.x, o.y, o.w, o.h], parts: LIVE[w.type](o, nowMs) };
+        else if (o) out[i] = { clip: [o.x, o.y, o.w, o.h], parts: moving(o, nowMs) };
+      });
+      return JSON.stringify(out);
+    },
+    // What moves, by the index of its piece: { clip, moves }, with its sprites the first time and when they change.
+    // 0 when it is as it was the time before.
+    motion: function (nowMs) {
+      var out = {}, every = Math.floor(nowMs / PACE.lights);
+      cur.display.widgets.forEach(function (w, i) {
+        var o = LIVE[w.type] && settle(w, cur.data), key = o && JSON.stringify(o), was = cur.sent[i];
+        if (!o) { delete cur.sent[i]; return; }
+        var fresh = !was || was.key !== key;
+        if (w.type === 'lights' && !fresh && was.at === every) { out[i] = 0; return; }
+        cur.sent[i] = { key: key, at: every };
+        out[i] = { clip: [o.x, o.y, o.w, o.h], moves: LIVE[w.type].moves(o, nowMs) };
+        if (fresh) out[i].sprites = LIVE[w.type].sprites(o);
       });
       return JSON.stringify(out);
     }

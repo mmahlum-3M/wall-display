@@ -50,6 +50,19 @@ const kinds = ['door', 'garage_door', 'window'].flatMap((k) => [picture(k, 'off'
 assert.strictEqual(new Set(kinds.concat(picture('door'))).size, 7, 'seven different pictures');
 assert(picture('garage', 'closed') === kinds[2] && picture(undefined, 'open') === kinds[1]);
 for (const k of ['door', 'garage_door', 'window']) assert(picture(k, 'unavailable') === picture('door') && picture(k, 'unknown') === picture('door'));
+// A door's lock: a small padlock after the word, orange unless it is locked
+const bolt = (state) => { const w = Object.assign(WD.create('doors'), { x: 0, y: 0, w: 1040, h: 142, color: '#96BCEF', entities: ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => ({ entity: 'x.' + n, name: n, ...(n === 'a' ? { lock: 'lock.a' } : {}) })) });
+  const states = { 'x.a': { state: 'off', attributes: {} }, ...(state ? { 'lock.a': { state, attributes: {} } } : {}) }, all = WD.render({ ...screen, widgets: [w] }, { states }, now, host);
+  const from = all.findIndex((c) => c.op === 'text' && c.text === 'Closed'), rest = all.slice(from + 1), icon = rest.slice(0, rest.findIndex((c) => c.op === 'text'));
+  assert(icon.length && icon[0].x + icon[0].s * 100 < 1040 / 6 && icon[0].x > all[from].x, 'stays in its column'); return icon[0].color + JSON.stringify(icon.map((c) => c.d)); };
+assert(bolt('locked').startsWith('#96BCEF') && bolt('unlocked').startsWith('#FF9F43') && bolt('unlocked') === bolt('jammed') && bolt('unlocked') === bolt('locking'));
+assert(new Set([bolt('locked'), bolt('unlocked'), bolt('unavailable')]).size === 3 && bolt() === bolt('unknown'));
+// Weather: a wind condition cut short is still wind, and only the unheard-of gets a question mark
+const sky = (state) => JSON.stringify(WD.render({ ...screen, widgets: [Object.assign(WD.create('weather'), { x: 0, y: 0, w: 260, h: 100, entity: 'weather.a' })] },
+  { states: { 'weather.a': { state, attributes: { temperature: 30 } } } }, now, host).filter((c) => c.op === 'path').map((c) => c.d));
+assert(sky('wind_') === sky('windy') && sky('windy-variant') === sky('windy') && sky('windy') !== sky('nonsense'));
+const known = ['clear-night', 'cloudy', 'fog', 'hail', 'lightning', 'lightning-rainy', 'partlycloudy', 'pouring', 'rainy', 'snowy', 'snowy-rainy', 'sunny', 'windy', 'exceptional'];
+assert.strictEqual(new Set(known.concat('nonsense').map(sky)).size, known.length + 1);
 // Event text stays inside its own day
 for (const c of WD.render({ ...screen, widgets: [Object.assign(WD.create('calendar'), { x: 0, y: 0, w: 1080, h: 900, entities: [{ entity: 'calendar.a' }] })] },
   { calendars: { 'calendar.a': [{ summary: 'DM band abcde concert call time at the school', start: at(23, 17), end: at(23, 19) }] } }, now, host)) {
