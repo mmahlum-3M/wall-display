@@ -23,6 +23,7 @@ from aiohttp import WSMsgType, web
 from ha import HomeAssistant, SampleHome
 from popups import Popups, check_popup
 from screens_facts import FACTS, PROBLEMS, TRANSITIONS
+from video import NoVideo, Pictures, Videos
 
 log = logging.getLogger("wall_display")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -76,6 +77,7 @@ class App:
         self.last_trigger: dict | None = None
         self.info: dict[str, dict] = {}  # what each screen reports about itself
         self.popups = Popups(self)
+        self.videos = Videos(self.ha)
         self.devices = None  # MQTT, when running in Home Assistant
         self.store.changed = self.changed_units
 
@@ -631,6 +633,48 @@ async def unit_camera(request):
     if request.match_info["entity"] not in allowed:
         raise web.HTTPForbidden()
     return await send_camera(a, request.match_info["entity"])
+
+
+@unit_routes.get("/video/{entity}")
+async def unit_video(request):
+    """Live video for the pop-up on a screen, as pictures. The screen says "next" for each one it has room for, so
+    that a slow one gets fewer pictures instead of late ones."""
+    a, uid, entity = request.app[APP], unit_of(request), request.match_info["entity"]
+    if entity != a.popups.camera_for(uid):
+        raise web.HTTPForbidden()
+    try:
+        w, h = (min(4096, max(16, int(request.query[k]))) for k in "wh")
+    except (KeyError, ValueError):
+        raise web.HTTPBadRequest() from None
+    pictures, room, ws = Pictures(w, h, request.query.get("fit", ""), a.videos.levels.get(uid, 0)), asyncio.Semaphore(0), web.WebSocketResponse(heartbeat=20)
+
+    async def send(feed, number, frame):
+        try:
+            while entity == a.popups.camera_for(uid):
+                await room.acquire()
+                number, frame = await feed.after(number)
+                await ws.send_bytes(await asyncio.to_thread(pictures.make, frame))
+                pictures.adapt(asyncio.get_running_loop().time(), number)
+                a.videos.levels[uid] = pictures.level  # where the next pop-up starts
+        except (NoVideo, ConnectionError, RuntimeError):
+            pass
+        except Exception:
+            log.exception("Live video for a screen")
+        await ws.close()  # the screen goes on with pictures
+
+    try:
+        async with a.videos.watch(entity) as feed:
+            await feed.after(0)  # so that a camera without video is refused, and the screen keeps to pictures
+            await ws.prepare(request)
+            sending = asyncio.create_task(send(feed, 0, None))
+            try:
+                async for _ in ws:
+                    room.release()
+            finally:
+                sending.cancel()
+    except NoVideo as err:
+        raise web.HTTPNotFound(text="No live video.") from err
+    return ws
 
 
 @unit_routes.get("/ws")

@@ -838,7 +838,7 @@ var WD = (function () {
     var top = b.y + b.bar, high = b.h - b.bar, t = 'Waiting for the camera';
     p.text(dim, b.x + b.w / 2, top + high / 2, p.fit(dim, t, b.w * 0.6, high * 0.08), t, 'center');
     p.out.push({ op: 'clip', x: b.x, y: top, w: b.w, h: high });
-    p.out.push({ op: 'camera', x: b.x, y: top, w: b.w, h: high, entity: b.camera, fit: 'fill', interval: 1 });
+    p.out.push({ op: 'camera', x: b.x, y: top, w: b.w, h: high, entity: b.camera, fit: 'fill', interval: 1, video: true });
     p.out.push({ op: 'unclip' });
   }
 

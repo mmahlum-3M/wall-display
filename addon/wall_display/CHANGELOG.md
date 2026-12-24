@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+
+- Camera pop-ups show live video instead of a picture each second, for cameras that Home Assistant can stream with WebRTC.
+
 ## 0.14.4
 
 - Remote on a phone: test a camera pop-up on one screen.

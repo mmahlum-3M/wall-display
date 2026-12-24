@@ -30,7 +30,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.14.3"
+VERSION = "0.15.0"
 APP = Path(__file__).resolve()
 TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
 TRIAL_SECONDS = 20  # how long a new version must work before it is kept
@@ -41,6 +41,7 @@ FADE_OFF, FADE_ON, DIM = 6, 3, 2  # seconds to go dark before the screen turns o
 RISE_WAIT, RISE = 1, 4  # seconds until a slideshow's photo fades in after the screen came on, and how long that takes
 PHOTO_WAIT = 3  # seconds a change of display waits for its first photo
 PHOTO_CACHE = 1024 ** 3
+VIDEO_AHEAD = 3  # pictures of a video that may be on their way at once
 WEIGHTS = {"light": 300, "regular": 400, "medium": 500, "bold": 700}
 
 
@@ -152,6 +153,7 @@ class Link(QObject):
     online = Signal(bool)
     photo = Signal(str, QImage)
     camera = Signal(str, QImage)
+    video = Signal(object, QImage, int)
     note = Signal(str)
     screen = Signal(bool, int)
     restart = Signal()
@@ -172,6 +174,8 @@ class Link(QObject):
         self.loop = asyncio.new_event_loop()
         self.ws: aiohttp.ClientWebSocketResponse | None = None
         self.facts = {"version": VERSION, "started": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        self.playing: asyncio.Task | None = None  # receives a video
+        self.ready = lambda: None  # tells it that a picture has been drawn
         self.paused = False  # used by the emulator to act out a lost connection
 
     def start(self) -> None:
@@ -307,6 +311,49 @@ class Link(QObject):
                 print(f"{entity}: {err}", flush=True)
             self.camera.emit(entity, image)
         asyncio.run_coroutine_threadsafe(load(), self.loop)
+
+    def watch(self, key: tuple | None) -> None:
+        """Receive the live video of a camera, instead of any other: entity, size, fit and how far to turn it."""
+        async def change():
+            if self.playing:
+                self.playing.cancel()
+            self.playing = asyncio.create_task(self.play(key)) if key else None
+        self.ready = lambda: None
+        asyncio.run_coroutine_threadsafe(change(), self.loop)
+
+    async def play(self, key: tuple) -> None:
+        entity, w, h, fit, turn = key
+        again = 3  # seconds until it is worth another try
+        try:
+            async with self.http.ws_connect(f"{self.base}/video/{quote(entity)}?w={w}&h={h}&fit={fit}", heartbeat=20,
+                                            max_msg_size=0) as ws:
+                def ready():
+                    asyncio.run_coroutine_threadsafe(more(), self.loop)
+
+                async def more():
+                    if not ws.closed:
+                        await ws.send_str("next")
+
+                self.ready = ready
+                for _ in range(VIDEO_AHEAD):
+                    await more()
+                async for msg in ws:
+                    if msg.type == aiohttp.WSMsgType.BINARY:
+                        image = await asyncio.to_thread(self.turned, msg.data, QSize(w, h), fit, turn)
+                        if image.isNull():
+                            await more()
+                        else:
+                            self.video.emit(key, image, 0)
+        except aiohttp.WSServerHandshakeError:
+            again = 30  # this camera has none, or Home Assistant's side is older
+        except (aiohttp.ClientError, OSError, asyncio.TimeoutError, RuntimeError) as err:
+            print(f"Video of {entity}: {err}", flush=True)
+        self.video.emit(key, QImage(), again)
+
+    @staticmethod
+    def turned(content: bytes, size: QSize, fit: str, turn: int) -> QImage:
+        image = Link.decode(content, size, fit)
+        return image.transformed(QTransform().rotate(turn)) if turn else image
 
     async def update(self, sha: str | None) -> None:
         """Fetch the player that belongs to this version of the add-on, for run.sh to try out."""
@@ -459,6 +506,8 @@ class Screen(QWidget):
         self.cameras: dict[str, dict] = {}
         self.change: dict | None = None  # the change from one display to another, while it lasts
         self.dirty = self.missing = self.painted = False
+        self.video: dict | None = None  # the live video of a pop-up: key, box in the window, newest picture
+        self.no_video = -1e9  # until when not to ask for one
         self.woke = -1e9
         self.fading = QTimer(self, interval=40, timerType=Qt.PreciseTimer)
         self.fading.timeout.connect(self.move_fades)
@@ -481,6 +530,7 @@ class Screen(QWidget):
         link.online.connect(self.set_online)
         link.photo.connect(self.got_photo)
         link.camera.connect(self.got_camera)
+        link.video.connect(self.got_video)
         link.note.connect(self.show_note)
         link.screen.connect(self.set_screen)
         self.setWindowTitle("Wall Display")
@@ -675,6 +725,9 @@ class Screen(QWidget):
                     self.living.stop()
                 elif not self.living.isActive() or self.living.interval() != pace:
                     self.living.start(pace)
+                if self.video and not any(c.get("video") for c in self.cmds):
+                    self.video = None
+                    self.link.watch(None)
                 patched = self.patch(old, self.cmds)
         self.timer.start(max(20, int(wait)))
         if not patched:
@@ -703,6 +756,48 @@ class Screen(QWidget):
                 cam["image"], cam["at"] = image, now
                 if not (same and seen):
                     self.new_photo(entity, seen)
+
+    def follow(self, c: dict) -> None:
+        """Get the live video for this box, unless it is on its way already."""
+        box, ratio = self.at.mapRect(QRectF(c["x"], c["y"], c["w"], c["h"])).toRect(), self.devicePixelRatioF()
+        w, h = round(box.width() * ratio), round(box.height() * ratio)
+        if self.rotate in (90, 270):
+            w, h = h, w
+        key = c["entity"], w, h, c["fit"], self.rotate
+        if self.video and self.video["key"] == key:
+            self.video["box"] = box
+        elif time.monotonic() >= self.no_video:
+            self.video = {"key": key, "box": box, "image": None, "new": False}
+            self.link.watch(key)
+
+    def got_video(self, key: tuple, image: QImage, again: int) -> None:
+        v = self.video
+        if not v or v["key"] != key:
+            return
+        if not image.isNull():
+            image.setDevicePixelRatio(self.devicePixelRatioF())
+            v["image"], v["new"] = image, True
+            self.update(v["box"])
+            return
+        # It stopped, so go on with pictures and try again later.
+        self.video, self.no_video = None, time.monotonic() + again
+        QTimer.singleShot(again * 1000 + 50, self.redraw)
+        if key[0] in self.cameras:
+            self.cameras[key[0]]["asked"] = -1e9
+        self.redraw()
+
+    def draw_video(self, p: QPainter) -> None:
+        v = self.video
+        p.save()
+        p.resetTransform()
+        p.setClipRect(v["box"], Qt.IntersectClip)
+        size = v["image"].deviceIndependentSize()
+        p.drawImage(QPointF(v["box"].x() + (v["box"].width() - size.width()) // 2,
+                            v["box"].y() + (v["box"].height() - size.height()) // 2), v["image"])
+        p.restore()
+        if v["new"]:  # there is room for another one
+            v["new"] = False
+            self.link.ready()
 
     def new_photo(self, entity: str, seen: bool) -> None:
         """Draw only the picture anew, and keep the one before it to fade from."""
@@ -761,7 +856,8 @@ class Screen(QWidget):
                                                     "before": None, "changed": 0.0, "shown": -1e9, "drawn": False, "late": False,
                                                     "woke": -1e9, "rise": None, "box": QRect(), "fade": 1})
         now, cam["interval"] = time.monotonic(), c["interval"]
-        if not cam["busy"] and now - cam["asked"] >= c["interval"] - 0.05:
+        playing = c.get("video") and self.video and self.video["image"] is not None
+        if not playing and not cam["busy"] and now - cam["asked"] >= c["interval"] - 0.05:
             cam["busy"], cam["asked"] = True, now
             self.link.want_camera(c["entity"], QSize(round(c["w"] * scale), round(c["h"] * scale)), c["fit"])
         # An old picture must not pass for a current one, except a slideshow's: that stays until the next one comes.
@@ -921,12 +1017,26 @@ class Screen(QWidget):
                 self.start_pictures()
                 self.layers = [self.still(n) for n in range(len(moving) + 1)]
                 self.end_pictures()
-            for n, layer in enumerate(self.layers):
+            last = moving.index("video") if "video" in moving and self.video and self.video["image"] is not None else -1
+            covered = last >= 0 and region is not None and region.subtracted(QRegion(self.video["box"])).isEmpty()
+            if last >= 0:  # a video hides what is below it, so that is not drawn there
                 p.save()
+                to = p.transform()
                 p.resetTransform()
-                p.drawPixmap(0, 0, layer)
-                p.restore()
-                if n < len(moving) and isinstance(moving[n], str):
+                p.setClipRegion(QRegion(self.rect()) - QRegion(self.video["box"]), Qt.IntersectClip)
+                p.setTransform(to)
+            for n, layer in enumerate(self.layers):
+                if layer and not (covered and n <= last):
+                    p.save()
+                    p.resetTransform()
+                    p.drawPixmap(0, 0, layer)
+                    p.restore()
+                if n == last:
+                    p.restore()
+                    self.draw_video(p)
+                elif n < last and covered or n < len(moving) and moving[n] == "video":
+                    continue
+                elif n < len(moving) and isinstance(moving[n], str):
                     self.draw_cover(p, self.cameras.get(moving[n]))
                 elif n < len(moving):
                     self.draw_live(p, self.live.get(moving[n]), region)
@@ -951,6 +1061,7 @@ class Screen(QWidget):
             out += self.kept.get(group[0]["index"], []) if group[0]["op"] == "same" else group
             # What fades over a slideshow is drawn between it and the pieces in front, like the snow.
             out += [{"op": "live", "index": c["entity"]} for c in group if c["op"] == "camera" and c.get("fade")]
+            out += [{"op": "live", "index": "video"} for c in group if c["op"] == "camera" and c.get("video")]
         return out
 
     @staticmethod
@@ -982,14 +1093,17 @@ class Screen(QWidget):
             open_ = c["op"] == "clip" or open_ and c["op"] != "unclip"
         return out
 
-    def still(self, n: int) -> QPixmap:
-        """What stands still, drawn once: a picture for below each moving piece and one for on top. This makes one of them."""
+    def still(self, n: int) -> QPixmap | None:
+        """What stands still, drawn once: a picture for below each moving piece and one for on top. This makes one of them,
+        or None when there is nothing in it."""
         parts: list[list] = [[]]
         for c in self.cmds:
             if c["op"] == "live":
                 parts.append([])
             else:
                 parts[-1].append(c)
+        if n and not parts[n]:
+            return None
         layer = QPixmap(self.size() * self.devicePixelRatioF())
         layer.setDevicePixelRatio(self.devicePixelRatioF())
         layer.fill(Qt.transparent if n else Qt.black)
@@ -1154,6 +1268,8 @@ class Screen(QWidget):
                     self.draw_image(p, box, image, alpha, scale)
         elif op == "camera":
             image, fade = self.camera_picture(c, scale), c.get("fade", 0) / 1000
+            if c.get("video"):
+                self.follow(c)
             self.cameras[c["entity"]]["drawn"] = image is not None
             if image:
                 box, cam = QRectF(c["x"], c["y"], c["w"], c["h"]), self.cameras[c["entity"]]

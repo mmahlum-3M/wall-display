@@ -7,6 +7,7 @@ import math
 import os
 import struct
 import zlib
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 import aiohttp
@@ -127,6 +128,48 @@ class HomeAssistant:
             r.raise_for_status()
             return await r.read(), r.content_type
 
+    @asynccontextmanager
+    async def live(self, entity: str, offer: str):
+        """Ask for a camera's live video. Gives the answer to the offer; the video goes on until this is left."""
+        async with self.http.ws_connect(CORE + SOCKET, heartbeat=30, max_msg_size=0) as ws:
+            await ws.receive_json(timeout=15)  # auth_required
+            await ws.send_json({"type": "auth", "access_token": os.environ["SUPERVISOR_TOKEN"]})
+            if (await ws.receive_json(timeout=15)).get("type") != "auth_ok":
+                raise RuntimeError("sign-in refused")
+            await ws.send_json({"id": 1, "type": "camera/webrtc/offer", "entity_id": entity, "offer": offer})
+            answer, ways, last = None, [], None
+            while True:  # the ways to reach the camera come after the answer, all at once
+                left = 10 if last is None else last - asyncio.get_running_loop().time()
+                try:
+                    m = await ws.receive_json(timeout=max(0.01, left))
+                except asyncio.TimeoutError:
+                    if answer is None:
+                        raise
+                    break
+                if m["type"] == "result" and not m["success"]:
+                    raise RuntimeError((m.get("error") or {}).get("message") or "refused")
+                event = m.get("event") or {}
+                if event.get("type") == "error":
+                    raise RuntimeError(event.get("message") or "refused")
+                if event.get("type") == "answer":
+                    answer = event["answer"]
+                    last = asyncio.get_running_loop().time() + 0.2
+                elif event.get("type") == "candidate":
+                    way = event["candidate"]
+                    way = way.get("candidate", "") if isinstance(way, dict) else way
+                    if " udp " in way.lower() and " typ host" in way:
+                        ways.append(f"a={way}\r\n")
+            quiet = asyncio.create_task(self._drain(ws))
+            try:
+                yield answer.rstrip("\r\n") + "\r\n" + "".join(ways)
+            finally:
+                quiet.cancel()
+
+    @staticmethod
+    async def _drain(ws) -> None:
+        async for _ in ws:
+            pass
+
     async def call(self, service: str, entity: str) -> None:
         async with self.http.post(f"{CORE}/api/services/{service.replace('.', '/')}", json={"entity_id": entity},
                                   timeout=aiohttp.ClientTimeout(total=20)) as r:
@@ -204,6 +247,11 @@ class SampleHome:
         now = datetime.now().timestamp() * 1000
         return [(now - m * 600000, str(round(42 + 9 * math.sin(m / 23) + 2 * math.sin(m / 5), 1)))
                 for m in range(hours * 6, 0, -1)]
+
+    @asynccontextmanager
+    async def live(self, entity: str, offer: str):
+        raise RuntimeError("the sample home has no live video")
+        yield
 
     async def camera(self, entity: str) -> tuple[bytes, str]:
         """A test picture with a bar that moves, so new pictures can be told apart."""

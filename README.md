@@ -104,6 +104,8 @@ Click an empty part of a display to set how it comes in: a fade, a fade through 
 
 Under **Pop-ups** in the builder, choose a camera and the sensor that opens it, such as a doorbell or a person sensor. A large one covers the screen and a small one sits in a corner. It stays while the sensor is on, plus the seconds you set, for at most five minutes. A large one goes over a small one.
 
+The picture is live video when Home Assistant can stream the camera with WebRTC, and a new still each second when it cannot. A screen with weak Wi-Fi gets a coarser picture, so that it stays smooth.
+
 A tap closes it. A small one then stays away until its sensor has been quiet for a minute; a large one comes back at the next ring. Pop-ups never show on a screen that is off. If the screen is turned on while one is still open, it shows then. **Test** shows it now, also in quiet hours. The picture is renewed every second.
 
 ## Chance of rain
