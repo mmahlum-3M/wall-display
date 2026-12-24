@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+
+- Raspberry Pi screens report when their power supply is too weak: Power problem turns on during a dip and for a minute after, and Power problem since restart stays on until the Pi restarts.
+
 ## 0.13.1
 
 - Doors: pictures of a door, garage door or window, shut or open, in place of the circled X and exclamation mark. The kind of sensor in Home Assistant decides which one.

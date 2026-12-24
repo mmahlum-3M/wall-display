@@ -9,7 +9,7 @@ import os
 import aiohttp
 import aiomqtt
 
-from screens_facts import FACTS, TRANSITIONS
+from screens_facts import FACTS, PROBLEMS, TRANSITIONS
 
 log = logging.getLogger("mqtt")
 BASE = "wall_display"
@@ -78,6 +78,9 @@ class Screens:
             for key, (name, extra) in FACTS.items():
                 if key in info:
                     entity("sensor", key, name, info[key], live=True, entity_category="diagnostic", **extra)
+            for key, (name, extra) in PROBLEMS.items():
+                if info.get(key) in ("ON", "OFF"):
+                    entity("binary_sensor", key, name, info[key], live=True, entity_category="diagnostic", **extra)
         return out
 
     async def sync(self, client: aiomqtt.Client) -> None:

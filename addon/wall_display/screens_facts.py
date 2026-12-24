@@ -8,6 +8,11 @@ FACTS = {
     "resolution": ("Resolution", {"icon": "mdi:monitor-screenshot"}),
     "started": ("Started", {"device_class": "timestamp"}),
 }
+# The same, for things that are either fine or a problem
+PROBLEMS = {
+    "power_low": ("Power problem", {"device_class": "problem", "icon": "mdi:flash-alert"}),
+    "power_dipped": ("Power problem since restart", {"device_class": "problem", "icon": "mdi:flash-alert-outline"}),
+}
 
 # How a screen changes to its next display. The first leaves it to that display.
 TRANSITIONS = {"": "Set by the display", "fade": "Fade", "black": "Fade through black", "left": "Slide in from the right",

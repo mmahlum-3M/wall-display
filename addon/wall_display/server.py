@@ -22,7 +22,7 @@ from aiohttp import WSMsgType, web
 
 from ha import HomeAssistant, SampleHome
 from popups import Popups, check_popup
-from screens_facts import FACTS, TRANSITIONS
+from screens_facts import FACTS, PROBLEMS, TRANSITIONS
 
 log = logging.getLogger("wall_display")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -188,7 +188,7 @@ class App:
         elif m.get("type") == "wake":
             self.set_screen(uid, on=True)
         elif m.get("type") == "info" and isinstance(m.get("info"), dict):
-            for key in ("version", "can_restart", *FACTS):
+            for key in ("version", "can_restart", *FACTS, *PROBLEMS):
                 value = m["info"].get(key)
                 if isinstance(value, (int, float)) or isinstance(value, str) and len(value) < 100:
                     info[key] = value

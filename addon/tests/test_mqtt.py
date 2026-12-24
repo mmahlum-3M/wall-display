@@ -89,6 +89,12 @@ async def check():
         t.assertFalse(conf("sensor", "ip_address") or "secret" in str(seen))
         t.assertFalse(conf("button", "restart"), "only when the player can restart itself")
 
+        t.assertFalse(conf("binary_sensor", "power_low"), "only from a screen that knows")
+        app.heard(UID, {"type": "info", "info": {"power_low": "ON", "power_dipped": "maybe"}})
+        await until(lambda: conf("binary_sensor", "power_low"), "power problem")
+        t.assertEqual((seen[f"{top}/power_low"], conf("binary_sensor", "power_low")["device_class"]), ("ON", "problem"))
+        t.assertFalse(conf("binary_sensor", "power_dipped"), "only on or off")
+
         app.show_event({"display": "Day"})
         await until(lambda: seen[f"{top}/display"] == "Day", "follows scripts")
         app.store.units[UID]["name"] = "Hall"

@@ -58,7 +58,7 @@ With MQTT set up in Home Assistant, every linked screen is a device under the MQ
 | `binary_sensor.kitchen_connected` | Whether the screen is connected |
 | `sensor.kitchen_last_touched` | When it was last touched |
 
-It also reports its address, resolution, start time and free disk space, and on a Raspberry Pi its CPU temperature, memory and Wi-Fi signal, plus a button to restart the player. They work with the usual actions:
+It also reports its address, resolution, start time and free disk space, and on a Raspberry Pi its CPU temperature, memory and Wi-Fi signal, plus a button to restart the player. **Power problem** turns on when the Pi gets too little power, and **Power problem since restart** stays on until the Pi restarts. They work with the usual actions:
 
     - action: select.select_option
       target:

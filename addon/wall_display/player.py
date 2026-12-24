@@ -29,11 +29,12 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 APP = Path(__file__).resolve()
 TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
 TRIAL_SECONDS = 20  # how long a new version must work before it is kept
 REFUSED_FOR = 24 * 3600  # seconds before a version that failed is tried again
+POWER_HOLD = 60  # seconds a power problem stays reported, so a short dip is not missed
 STALE_AFTER = 60  # seconds without a connection before sensor values are blanked
 PHOTO_WAIT = 3  # seconds a change of display waits for its first photo
 PHOTO_CACHE = 1024 ** 3
@@ -77,6 +78,35 @@ def health() -> dict:
         if len(parts) > 3:
             out["wifi_signal"] = round(float(parts[3].rstrip(".")))
     return out
+
+
+class Power:
+    """The Raspberry Pi's own warning that its power supply is too weak. Knows nothing on other computers."""
+
+    def __init__(self, sensors: Path = Path("/sys/class/hwmon")) -> None:
+        self.alarm: Path | None = None
+        self.dipped = False  # at any time since the Pi started
+        self.until = 0.0
+        try:
+            self.alarm = next((d / "in0_lcrit_alarm" for d in sensors.glob("*") if (d / "name").read_text().strip() == "rpi_volt"), None)
+        except OSError:
+            pass
+        if self.alarm:
+            try:  # the firmware remembers dips from before this program started
+                said = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=5).stdout
+                self.dipped = bool(int(said.partition("=")[2], 16) & 0x10001)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+
+    def facts(self) -> dict:
+        try:
+            if self.alarm and self.alarm.read_text().strip() == "1":
+                self.dipped, self.until = True, time.monotonic() + POWER_HOLD
+        except OSError:
+            return {}
+        if not self.alarm:
+            return {}
+        return {"power_low": "ON" if time.monotonic() < self.until else "OFF", "power_dipped": "ON" if self.dipped else "OFF"}
 
 
 class Panel:
@@ -146,6 +176,7 @@ class Link(QObject):
 
     async def run(self) -> None:
         self.gate = asyncio.Semaphore(2)
+        watching = asyncio.create_task(self.watch_power())  # also while disconnected: weak power can take Wi-Fi down
         self.busy: dict[str, asyncio.Lock] = {}  # one download per photo at a time
         self.fetched: set[str] = set()  # photos downloaded since the start
         timeout = aiohttp.ClientTimeout(total=None, connect=10, sock_connect=10)
@@ -215,6 +246,18 @@ class Link(QObject):
         facts = await asyncio.to_thread(look)
         if ws and not ws.closed:
             await ws.send_json({"type": "info", "info": facts})
+
+    async def watch_power(self) -> None:
+        power = await asyncio.to_thread(Power)
+        while power.alarm:
+            now = power.facts()
+            if any(self.facts.get(k) != v for k, v in now.items()):
+                self.facts.update(now)
+                try:
+                    await self.report(self.ws)
+                except (ConnectionError, RuntimeError):
+                    pass  # it is reported again once connected
+            await asyncio.sleep(3)
 
     async def report_often(self, ws) -> None:
         while True:
