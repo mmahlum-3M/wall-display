@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.3
+
+- Photos fade in smoothly on a Raspberry Pi, and the snow keeps falling while they do.
+
 ## 0.14.2
 
 - The screen fades to black before it turns off, comes on gently, and changes brightness smoothly.

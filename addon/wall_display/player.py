@@ -24,13 +24,13 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import aiohttp
-from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QImageReader, QKeySequence,
                            QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion, QShortcut, QTransform)
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.14.2"
+VERSION = "0.14.3"
 APP = Path(__file__).resolve()
 TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
 TRIAL_SECONDS = 20  # how long a new version must work before it is kept
@@ -460,6 +460,8 @@ class Screen(QWidget):
         self.change: dict | None = None  # the change from one display to another, while it lasts
         self.dirty = self.missing = self.painted = False
         self.woke = -1e9
+        self.fading = QTimer(self, interval=40, timerType=Qt.PreciseTimer)
+        self.fading.timeout.connect(self.move_fades)
         self.moving = QTimer(self, interval=20, timerType=Qt.PreciseTimer)
         self.moving.timeout.connect(self.update)
         self.live: dict[int, dict] = {}  # what moves all the time, such as lights and snow
@@ -635,7 +637,7 @@ class Screen(QWidget):
         self.display, self.values = display, data
         self.images.clear()
         for cam in self.cameras.values():  # keep the pictures until new ones have come
-            cam["asked"], cam["late"] = -1e9, other or cam["late"]
+            cam["asked"], cam["late"], cam["before"] = -1e9, other or cam["late"], None
         if self.load_renderer():
             self.call("setDisplay", self.engine.toScriptValue(json.dumps(display)))
         self.set_data(data)
@@ -693,19 +695,71 @@ class Screen(QWidget):
                 cam["asked"] = time.monotonic() - cam["interval"] + 5
             if not image.isNull():
                 now = time.monotonic()
-                same, seen = image == cam["image"], now - cam["shown"] < 2.5 and not (self.change and self.change["start"] is None)
+                same, seen = image == cam["image"], now - cam["shown"] < 2.5 and not self.change
                 if cam["rise"] and now - cam["rise"] < RISE / 4:
                     seen = False
                 if not same:  # fade only from a picture that is on the screen
-                    cam["before"], cam["changed"] = cam["image"] if seen else None, now
+                    cam["before"], cam["changed"] = None, now
                 cam["image"], cam["at"] = image, now
                 if not (same and seen):
-                    self.redraw()
+                    self.new_photo(entity, seen)
+
+    def new_photo(self, entity: str, seen: bool) -> None:
+        """Draw only the picture anew, and keep the one before it to fade from."""
+        cam, n = self.cameras[entity], 0
+        for k, c in enumerate(self.cmds):
+            if c["op"] == "live" and c["index"] == entity:
+                break
+            n += c["op"] == "live"
+        else:
+            n = -1
+        if n < 0 or not self.layers or self.change or not cam["drawn"]:
+            self.redraw()
+            return
+        old = self.layers[n]
+        self.layers[n] = self.still(n)
+        if seen:
+            cam["before"], cam["changed"] = old, time.monotonic()
+            self.fading.start()
+        self.update()
+
+    def move_fades(self) -> None:
+        """Repaint the slideshows that are fading; each is drawn once and only covered less and less."""
+        now, busy = time.monotonic(), False
+        for cam in self.cameras.values():
+            if cam["rise"] and now >= cam["rise"] + RISE:
+                cam["rise"] = None
+                self.update(cam["box"])
+            if cam["before"] and now >= cam["changed"] + cam["fade"]:
+                cam["before"] = None
+                self.update(cam["box"])
+            if cam["rise"] or cam["before"]:
+                busy = True
+                self.update(cam["box"])
+        if not busy:
+            self.fading.stop()
+
+    def draw_cover(self, p: QPainter, cam: dict | None) -> None:
+        """What still hides a slideshow's picture: black after the screen came on, or the picture before."""
+        if not cam or not (cam["rise"] or cam["before"]):
+            return
+        now, box = time.monotonic(), cam["box"]
+        p.save()
+        p.resetTransform()
+        if cam["rise"]:
+            light = min(1, max(0, (now - cam["rise"]) / RISE))
+            p.setOpacity(1 - light ** 2)  # even steps for the eye, which sees more difference in the dark
+            p.fillRect(box, Qt.black)
+        else:
+            ratio = self.devicePixelRatioF()
+            p.setOpacity(1 - min(1, (now - cam["changed"]) / cam["fade"]))
+            p.drawPixmap(QRectF(box), cam["before"], QRectF(box.x() * ratio, box.y() * ratio, box.width() * ratio, box.height() * ratio))
+        p.restore()
 
     def camera_picture(self, c: dict, scale: float) -> QImage | None:
         cam = self.cameras.setdefault(c["entity"], {"image": None, "at": 0.0, "asked": -1e9, "busy": False,
                                                     "before": None, "changed": 0.0, "shown": -1e9, "drawn": False, "late": False,
-                                                    "woke": -1e9, "rise": None})
+                                                    "woke": -1e9, "rise": None, "box": QRect(), "fade": 1})
         now, cam["interval"] = time.monotonic(), c["interval"]
         if not cam["busy"] and now - cam["asked"] >= c["interval"] - 0.05:
             cam["busy"], cam["asked"] = True, now
@@ -766,6 +820,8 @@ class Screen(QWidget):
 
     def resizeEvent(self, event) -> None:
         self.images.clear()  # they were scaled for the old size
+        for cam in self.cameras.values():
+            cam["before"] = None
         self.layers = None
         self.end_change()
         super().resizeEvent(event)
@@ -862,13 +918,17 @@ class Screen(QWidget):
             self.end_pictures()
         else:
             if self.layers is None:
-                self.layers = self.still(p, scale)
+                self.start_pictures()
+                self.layers = [self.still(n) for n in range(len(moving) + 1)]
+                self.end_pictures()
             for n, layer in enumerate(self.layers):
                 p.save()
                 p.resetTransform()
                 p.drawPixmap(0, 0, layer)
                 p.restore()
-                if n < len(moving):
+                if n < len(moving) and isinstance(moving[n], str):
+                    self.draw_cover(p, self.cameras.get(moving[n]))
+                elif n < len(moving):
                     self.draw_live(p, self.live.get(moving[n]), region)
         if self.shine < 100:
             p.setOpacity(1 - self.shine / 100)
@@ -889,6 +949,8 @@ class Screen(QWidget):
             if "keep" in group[0]:
                 self.kept[group[0]["keep"]] = group
             out += self.kept.get(group[0]["index"], []) if group[0]["op"] == "same" else group
+            # What fades over a slideshow is drawn between it and the pieces in front, like the snow.
+            out += [{"op": "live", "index": c["entity"]} for c in group if c["op"] == "camera" and c.get("fade")]
         return out
 
     @staticmethod
@@ -920,28 +982,25 @@ class Screen(QWidget):
             open_ = c["op"] == "clip" or open_ and c["op"] != "unclip"
         return out
 
-    def still(self, like: QPainter, scale: float) -> list[QPixmap]:
-        """Everything that stands still, drawn once: a picture for below each moving piece and one for on top."""
-        out, rest = [], list(self.cmds)
-        self.start_pictures()
-        while True:
-            end = next((k for k, c in enumerate(rest) if c["op"] == "live"), len(rest))
-            layer = QPixmap(self.size() * self.devicePixelRatioF())
-            layer.setDevicePixelRatio(self.devicePixelRatioF())
-            layer.fill(Qt.transparent if out else Qt.black)
-            q = QPainter(layer)
-            q.setRenderHints(like.renderHints())
-            q.setTransform(self.at)
-            q.setClipRect(QRectF(0, 0, self.display["width"], self.display["height"]))
-            for c in rest[:end]:
-                self.draw(q, c, scale * self.devicePixelRatioF())
-            q.end()
-            out.append(layer)
-            if end == len(rest):
-                break
-            rest = rest[end + 1:]
-        self.end_pictures()
-        return out
+    def still(self, n: int) -> QPixmap:
+        """What stands still, drawn once: a picture for below each moving piece and one for on top. This makes one of them."""
+        parts: list[list] = [[]]
+        for c in self.cmds:
+            if c["op"] == "live":
+                parts.append([])
+            else:
+                parts[-1].append(c)
+        layer = QPixmap(self.size() * self.devicePixelRatioF())
+        layer.setDevicePixelRatio(self.devicePixelRatioF())
+        layer.fill(Qt.transparent if n else Qt.black)
+        q = QPainter(layer)
+        q.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
+        q.setTransform(self.at)
+        q.setClipRect(QRectF(0, 0, self.display["width"], self.display["height"]))
+        for c in parts[n]:
+            self.draw(q, c, math.hypot(self.at.m11(), self.at.m12()) * self.devicePixelRatioF())
+        q.end()
+        return layer
 
     def patch(self, old: list, new: list) -> bool:
         """Draw only the pieces that changed into the still pictures, such as the clock every second.
@@ -955,7 +1014,7 @@ class Screen(QWidget):
         for c in new:  # asking for a camera's picture also fetches the next one when it is time
             if c["op"] == "camera":
                 picture, cam = self.camera_picture(c, scale * self.devicePixelRatioF()), self.cameras[c["entity"]]
-                if (picture is not None) != cam["drawn"] or cam["before"] or cam["rise"]:
+                if (picture is not None) != cam["drawn"]:
                     return False
         changed: dict[int, QRegion] = {}
         layer = 0
@@ -1100,27 +1159,15 @@ class Screen(QWidget):
                 box, cam = QRectF(c["x"], c["y"], c["w"], c["h"]), self.cameras[c["entity"]]
                 if fade and cam["late"]:
                     self.missing = True  # there may be a newer one; this one is for when it does not come
-                now = time.monotonic()
-                part = (now - cam["changed"]) / fade if fade and cam["before"] else 1
+                now, cam["fade"] = time.monotonic(), fade or 1
+                cam["box"] = self.at.mapRect(box).toAlignedRect()
                 p.fillRect(box, Qt.black)
                 if fade and cam["woke"] != self.woke and now - self.woke < 60:  # first time since the screen came on
                     cam["rise"] = None if self.change else now + RISE_WAIT
                     cam["woke"] = self.woke
-                if cam["rise"]:
-                    light = max(0, (now - cam["rise"]) / RISE)
-                    if light < 1:
-                        cam["before"] = None
-                        self.draw_image(p, box, image, light, scale)
-                        QTimer.singleShot(40, self.redraw)
-                        p.setOpacity(1)
-                        return
-                    cam["rise"] = None
-                if part < 1:
-                    self.draw_image(p, box, cam["before"], 1, scale)
-                    QTimer.singleShot(40, self.redraw)
-                else:
-                    cam["before"] = None
-                self.draw_image(p, box, image, min(1, part), scale)
+                    if cam["rise"]:
+                        self.fading.start()
+                self.draw_image(p, box, image, 1, scale)
             elif fade:
                 self.missing = True  # a slideshow's first picture is worth waiting for, like a photo
         p.setOpacity(1)
