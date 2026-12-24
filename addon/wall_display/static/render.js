@@ -150,6 +150,13 @@ var WD = (function () {
     return 'Unknown';
   }
 
+  // Picture for a door, garage door or window, by the kind of sensor. Unknown gets the question mark.
+  function doorIcon(s, state) {
+    if (state === 'Unknown') return '?';
+    var kind = s.attributes && s.attributes.device_class;
+    return (kind === 'garage_door' || kind === 'garage' ? 'garage' : kind === 'window' ? 'window' : 'door') + (state === 'Open' ? '-open' : '');
+  }
+
   // Wording for on / off, by the kind of sensor
   var WORDS = { door: 'Open|Closed', garage_door: 'Open|Closed', window: 'Open|Closed', opening: 'Open|Closed',
     motion: 'Motion|Clear', occupancy: 'Occupied|Clear', presence: 'Home|Away', moisture: 'Wet|Dry', smoke: 'Smoke|Clear',
@@ -273,9 +280,14 @@ var WD = (function () {
         { stroke: lines([[50, 60, 68, 36]]), lw: 10 }];
       case 'sunrise': return [{ fill: [['M', 26, 78], ['A', 50, 78, 24, 180, 360], ['Z']] },
         { stroke: lines([[6, 90, 94, 90], [50, 8, 50, 40], [50, 8, 38, 20], [50, 8, 62, 20]]), lw: 6 }];
-      case 'Closed': return [{ stroke: circle(50, 50, 47).concat(lines([[34, 34, 66, 66], [66, 34, 34, 66]])), lw: 5 }];
-      case 'Open': return [{ fill: circle(50, 50, 49) },
-        { stroke: lines([[50, 26, 50, 54]]), lw: 10, color: '#000000' }, { fill: circle(50, 72, 6), color: '#000000' }];
+      case 'garage-open': return [{ stroke: [['M', 10, 90], ['L', 10, 40], ['L', 50, 12], ['L', 90, 40], ['L', 90, 90]], lw: 8 },
+        { stroke: lines([[28, 50, 72, 50]]), lw: 8 }];
+      case 'door': return [{ fill: [['M', 22, 94], ['L', 22, 5], ['L', 78, 5], ['L', 78, 94], ['Z']] },
+        { stroke: lines([[8, 94, 92, 94]]), lw: 6 }, { fill: circle(66, 52, 5), color: '#000000' }];
+      case 'door-open': return [{ stroke: [['M', 8, 94], ['L', 22, 94], ['L', 22, 6], ['L', 78, 6], ['L', 78, 94], ['L', 92, 94]], lw: 6 },
+        { fill: [['M', 22, 6], ['L', 56, 20], ['L', 56, 100], ['L', 22, 94], ['Z']] }, { fill: circle(48, 60, 4.5), color: '#000000' }];
+      case 'window': return [{ stroke: [['M', 18, 8], ['L', 82, 8], ['L', 82, 92], ['L', 18, 92], ['Z']].concat(lines([[18, 50, 82, 50], [50, 8, 50, 92]])), lw: 7 }];
+      case 'window-open': return [{ stroke: [['M', 18, 8], ['L', 82, 8], ['L', 82, 92], ['L', 18, 92], ['Z']].concat(lines([[18, 40, 82, 40], [18, 52, 82, 52]])), lw: 7 }];
       default: return [{ stroke: circle(50, 50, 47), lw: 5 }, // question mark
         { stroke: [['M', 36, 40], ['A', 50, 40, 14, 180, 395], ['C', 57, 53, 50, 54, 50, 62]], lw: 6 },
         { fill: circle(50, 75, 4.5) }];
@@ -540,7 +552,7 @@ var WD = (function () {
         var s = stateOf(data, e.entity), st = doorState(s), cx = o.x + cw * (i + 0.5);
         var look = { font: o.font, weight: o.weight, color: st === 'Closed' ? o.color : o.openColor };
         p.text(look, cx, o.y + o.h * 0.17, small, p.clipText(look, small, nameOf(e), cw * 0.96), 'center');
-        p.icon(st, cx - side / 2, o.y + o.h * 0.51 - side / 2, side, look.color);
+        p.icon(doorIcon(s, st), cx - side / 2, o.y + o.h * 0.51 - side / 2, side, look.color);
         p.text(look, cx, o.y + o.h * 0.94, size * 1.1, st, 'center');
       });
     },

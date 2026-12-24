@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- Doors: pictures of a door, garage door or window, shut or open, in place of the circled X and exclamation mark. The kind of sensor in Home Assistant decides which one.
+
 ## 0.13.0
 
 - String of lights: twinkling bulbs around the edge of a display, along the top, or down the sides. Choose the colors, size and twinkle.

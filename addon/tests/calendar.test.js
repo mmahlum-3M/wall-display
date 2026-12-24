@@ -43,6 +43,13 @@ const shade = drawn(Object.assign(WD.create('text'), { x: 0, y: 0, w: 400, h: 50
 assert(shade.length === 2 && shade[0].color === '#000000' && shade[1].color === '#FFFFFF' && shade[0].x > shade[1].x);
 const doors = drawn(Object.assign(WD.create('doors'), { x: 0, y: 0, w: 1040, h: 142, entities: ['Front', 'A Yard Garage Door Too'].concat(Array(4).fill('Back')).map((name) => ({ entity: 'x.' + name, name })) }));
 assert(doors.some((c) => c.text === 'A Yard Garage Door Too') && new Set(doors.filter((c) => c.y < 40).map((c) => c.size)).size === 1);
+// Doors: the picture follows the kind of sensor and whether it is open; unknown is never shown as shut
+const picture = (kind, state) => JSON.stringify(WD.render({ ...screen, widgets: [Object.assign(WD.create('doors'), { x: 0, y: 0, w: 200, h: 142, entities: [{ entity: 'x.a', name: 'A' }] })] },
+  { states: state ? { 'x.a': { state, attributes: { device_class: kind } } } : {} }, now, host).filter((c) => c.op === 'path').map((c) => c.d));
+const kinds = ['door', 'garage_door', 'window'].flatMap((k) => [picture(k, 'off'), picture(k, 'on')]);
+assert.strictEqual(new Set(kinds.concat(picture('door'))).size, 7, 'seven different pictures');
+assert(picture('garage', 'closed') === kinds[2] && picture(undefined, 'open') === kinds[1]);
+for (const k of ['door', 'garage_door', 'window']) assert(picture(k, 'unavailable') === picture('door') && picture(k, 'unknown') === picture('door'));
 // Event text stays inside its own day
 for (const c of WD.render({ ...screen, widgets: [Object.assign(WD.create('calendar'), { x: 0, y: 0, w: 1080, h: 900, entities: [{ entity: 'calendar.a' }] })] },
   { calendars: { 'calendar.a': [{ summary: 'DM band abcde concert call time at the school', start: at(23, 17), end: at(23, 19) }] } }, now, host)) {
