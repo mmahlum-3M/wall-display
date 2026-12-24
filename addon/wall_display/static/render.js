@@ -842,6 +842,24 @@ var WD = (function () {
     p.out.push({ op: 'unclip' });
   }
 
+  // Pieces that need not be worked out again every second, and what else than their settings changes them.
+  // A calendar takes a Pi a tenth of a second, which would stop the snow for a moment.
+  var KEPT = ['lights', 'date', 'text', 'value', 'weather', 'forecast', 'doors', 'calendar', 'graph', 'countdown', 'box'];
+  function version(o, data, now) {
+    var minute = Math.floor(now.getTime() / 60000);
+    if (o.type === 'lights' || o.type === 'box') return 0;
+    if (o.type !== 'calendar') return [cur.changes, minute];
+    if (o.hidePast && cur.past.at !== minute + '/' + cur.events) {
+      cur.past = { at: minute + '/' + cur.events, count: 0 };
+      Object.keys(data.calendars || {}).forEach(function (id) {
+        (data.calendars[id] || []).forEach(function (e) {
+          if (!e.start.date && Math.max(new Date(e.start.dateTime), new Date(e.end.dateTime)) <= now) cur.past.count++;
+        });
+      });
+    }
+    return [cur.events, addDays(now, 0).getTime(), o.hidePast ? cur.past.count : 0];
+  }
+
   // apart: leave what moves to the host, which asks for it with live()
   // kept: what the host still has of pieces that need much drawing but seldom change; it gets { op: 'same' } for those
   function render(display, data, nowMs, host, ui, apart, kept) {
@@ -851,8 +869,12 @@ var WD = (function () {
       var o = DRAW[w.type] && settle(w, data);
       if (!o) return;
       o.index = i;
-      var key = kept && o.type === 'lights' && JSON.stringify(o);
-      if (key && kept[i] === key) { p.out.push({ op: 'same', index: i }, { op: 'live', index: i }); return; }
+      var key = kept && KEPT.indexOf(o.type) >= 0 && JSON.stringify([o, version(o, data, now)]);
+      if (key && kept[i] === key) {
+        p.out.push({ op: 'same', index: i });
+        if (LIVE[o.type]) p.out.push({ op: 'live', index: i });
+        return;
+      }
       if (key) kept[i] = key;
       stretch(p, o, data, now, display);
       // Capitals fill the box of a line of text, so leave room below for letters like g.
@@ -894,10 +916,10 @@ var WD = (function () {
   }
 
   // For the Pi: keep the parsed data here instead of passing it every second.
-  var cur = { display: null, data: {}, ui: {}, sent: {}, kept: {} };
+  var cur = { display: null, data: {}, ui: {}, sent: {}, kept: {}, changes: 0, events: 0, calendars: '', past: {} };
   return {
     TYPES: TYPES, create: create, render: render, bounds: bounds, stopLine: stopLine, wait: wait,
-    forgetWidths: function () { widths = {}; widthCount = 0; }, // after fonts change
+    forgetWidths: function () { widths = {}; widthCount = 0; cur.kept = {}; }, // after fonts change
     doorState: doorState, holds: holds, friendly: friendly,
     setDisplay: function (json) { cur.display = JSON.parse(json); cur.sent = {}; cur.kept = {}; cur.ui.armed = cur.ui.tapped = -1; },
     note: function (text, nowMs) { cur.ui.note = text; cur.ui.noteUntil = nowMs + 5000; },
@@ -921,7 +943,12 @@ var WD = (function () {
       ui.armed = -1;
       return '';
     },
-    setData: function (json) { cur.data = JSON.parse(json); },
+    setData: function (json) {
+      cur.data = JSON.parse(json);
+      cur.changes++;
+      var calendars = JSON.stringify(cur.data.calendars || {});
+      if (calendars !== cur.calendars) { cur.calendars = calendars; cur.events++; }
+    },
     frame: function (nowMs, host, keep) {
       return JSON.stringify({ wait: wait(cur.display, nowMs, true), pace: pace(cur.display), cmds: render(cur.display, cur.data, nowMs, host, cur.ui, true, keep && cur.kept) });
     },

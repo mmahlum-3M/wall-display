@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- Snow no longer stops for a moment every second on a Raspberry Pi whose display also has a calendar.
+
 ## 0.14.0
 
 - Raspberry Pi screens report when their power supply is too weak: Power problem turns on during a dip and for a minute after, and Power problem since restart stays on until the Pi restarts.
