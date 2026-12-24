@@ -37,6 +37,7 @@ TRIAL_SECONDS = 20  # how long a new version must work before it is kept
 REFUSED_FOR = 24 * 3600  # seconds before a version that failed is tried again
 POWER_HOLD = 60  # seconds a power problem stays reported, so a short dip is not missed
 STALE_AFTER = 60  # seconds without a connection before sensor values are blanked
+RISE_WAIT, RISE = 1, 4  # seconds until a slideshow's photo fades in after the screen came on, and how long that takes
 PHOTO_WAIT = 3  # seconds a change of display waits for its first photo
 PHOTO_CACHE = 1024 ** 3
 WEIGHTS = {"light": 300, "regular": 400, "medium": 500, "bold": 700}
@@ -453,6 +454,7 @@ class Screen(QWidget):
         self.cameras: dict[str, dict] = {}
         self.change: dict | None = None  # the change from one display to another, while it lasts
         self.dirty = self.missing = self.painted = False
+        self.woke = -1e9
         self.moving = QTimer(self, interval=20, timerType=Qt.PreciseTimer)
         self.moving.timeout.connect(self.update)
         self.live: dict[int, dict] = {}  # what moves all the time, such as lights and snow
@@ -623,10 +625,12 @@ class Screen(QWidget):
         self.moving.stop()
 
     def show_display(self, display: dict, data: dict) -> None:
+        other = (self.display or {}).get("id") != display.get("id")
         self.begin_change(display)
         self.display, self.values = display, data
         self.images.clear()
-        self.cameras.clear()
+        for cam in self.cameras.values():  # keep the pictures until new ones have come
+            cam["asked"], cam["late"] = -1e9, other or cam["late"]
         if self.load_renderer():
             self.call("setDisplay", self.engine.toScriptValue(json.dumps(display)))
         self.set_data(data)
@@ -679,10 +683,14 @@ class Screen(QWidget):
     def got_camera(self, entity: str, image: QImage) -> None:
         cam = self.cameras.get(entity)
         if cam:
-            cam["busy"] = False
+            cam["busy"] = cam["late"] = False
+            if image.isNull() and cam["interval"] > 5:  # the Wi-Fi may be back sooner than the next picture is due
+                cam["asked"] = time.monotonic() - cam["interval"] + 5
             if not image.isNull():
                 now = time.monotonic()
-                same, seen = image == cam["image"], now - cam["shown"] < 2.5
+                same, seen = image == cam["image"], now - cam["shown"] < 2.5 and not (self.change and self.change["start"] is None)
+                if cam["rise"] and now - cam["rise"] < RISE / 4:
+                    seen = False
                 if not same:  # fade only from a picture that is on the screen
                     cam["before"], cam["changed"] = cam["image"] if seen else None, now
                 cam["image"], cam["at"] = image, now
@@ -691,19 +699,24 @@ class Screen(QWidget):
 
     def camera_picture(self, c: dict, scale: float) -> QImage | None:
         cam = self.cameras.setdefault(c["entity"], {"image": None, "at": 0.0, "asked": -1e9, "busy": False,
-                                                    "before": None, "changed": 0.0, "shown": -1e9})
-        now = time.monotonic()
+                                                    "before": None, "changed": 0.0, "shown": -1e9, "drawn": False, "late": False,
+                                                    "woke": -1e9, "rise": None})
+        now, cam["interval"] = time.monotonic(), c["interval"]
         if not cam["busy"] and now - cam["asked"] >= c["interval"] - 0.05:
             cam["busy"], cam["asked"] = True, now
             self.link.want_camera(c["entity"], QSize(round(c["w"] * scale), round(c["h"] * scale)), c["fit"])
-        # An old picture must not pass for a current one.
-        if cam["image"] is None or now - cam["at"] >= max(30, c["interval"] * 3):
+        # An old picture must not pass for a current one, except a slideshow's: that stays until the next one comes.
+        if cam["image"] is None or not c.get("fade") and now - cam["at"] >= max(30, c["interval"] * 3):
             return None
         cam["shown"] = now
         return cam["image"]
 
     def set_screen(self, on: bool, brightness: int) -> None:
         if (on, brightness) != (self.on, self.brightness):
+            if on and not self.on:
+                self.woke = time.monotonic()
+                for cam in self.cameras.values():
+                    cam["asked"] = -1e9  # the picture is from before the screen went off
             self.on, self.brightness = on, brightness
             if self.panel:
                 self.panel.set(on, brightness)
@@ -918,8 +931,10 @@ class Screen(QWidget):
             return False
         hints, scale = QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform, math.hypot(self.at.m11(), self.at.m12())
         for c in new:  # asking for a camera's picture also fetches the next one when it is time
-            if c["op"] == "camera" and (self.camera_picture(c, scale * self.devicePixelRatioF()) is None or self.cameras[c["entity"]]["before"]):
-                return False
+            if c["op"] == "camera":
+                picture, cam = self.camera_picture(c, scale * self.devicePixelRatioF()), self.cameras[c["entity"]]
+                if (picture is not None) != cam["drawn"] or cam["before"] or cam["rise"]:
+                    return False
         changed: dict[int, QRegion] = {}
         layer = 0
         for was, now in zip(before, after):
@@ -1058,10 +1073,26 @@ class Screen(QWidget):
                     self.draw_image(p, box, image, alpha, scale)
         elif op == "camera":
             image, fade = self.camera_picture(c, scale), c.get("fade", 0) / 1000
+            self.cameras[c["entity"]]["drawn"] = image is not None
             if image:
                 box, cam = QRectF(c["x"], c["y"], c["w"], c["h"]), self.cameras[c["entity"]]
-                part = (time.monotonic() - cam["changed"]) / fade if fade and cam["before"] else 1
+                if fade and cam["late"]:
+                    self.missing = True  # there may be a newer one; this one is for when it does not come
+                now = time.monotonic()
+                part = (now - cam["changed"]) / fade if fade and cam["before"] else 1
                 p.fillRect(box, Qt.black)
+                if fade and cam["woke"] != self.woke and now - self.woke < 60:  # first time since the screen came on
+                    cam["rise"] = None if self.change else now + RISE_WAIT
+                    cam["woke"] = self.woke
+                if cam["rise"]:
+                    light = max(0, (now - cam["rise"]) / RISE)
+                    if light < 1:
+                        cam["before"] = None
+                        self.draw_image(p, box, image, light, scale)
+                        QTimer.singleShot(40, self.redraw)
+                        p.setOpacity(1)
+                        return
+                    cam["rise"] = None
                 if part < 1:
                     self.draw_image(p, box, cam["before"], 1, scale)
                     QTimer.singleShot(40, self.redraw)

@@ -619,7 +619,7 @@ var WD = (function () {
     camera: function (p, o, data) {
       var pop = stateOf(data, POPUP);
       if (pop && pop.attributes.camera === o.entity) return p.rect(o.x, o.y, o.w, o.h, '#26303A'); // it is in the pop-up now
-      var st = { font: 'Sans', weight: 400, color: '#9FB0C0' }, t = o.entity ? 'No picture from this camera' : 'Choose a camera';
+      var st = { font: 'Sans', weight: 400, color: '#9FB0C0' }, t = !o.entity ? 'Choose a camera' : o.fade ? 'Waiting for the photo' : 'No picture from this camera';
       p.rect(o.x, o.y, o.w, o.h, '#26303A');
       p.text(st, o.x + o.w / 2, o.y + o.h / 2, p.fit(st, t, o.w * 0.7, o.h * 0.1), t, 'center');
       if (o.entity) p.out.push({ op: 'camera', x: o.x, y: o.y, w: o.w, h: o.h, entity: o.entity, fit: o.fit,

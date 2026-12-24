@@ -3,6 +3,8 @@
 ## 0.14.1
 
 - Snow no longer stops for a moment every second on a Raspberry Pi whose display also has a calendar.
+- A slideshow keeps its last photo while the Wi-Fi is down or the display is being edited, and asks again after 5 seconds instead of waiting for the next one.
+- When the screen turns on, the slideshow's photo fades in slowly behind the rest.
 
 ## 0.14.0
 
