@@ -140,7 +140,7 @@ function boxes() {
     if (WD.TYPES[w.type]?.through) {
       el.classList.add('through');
       const d = w.size * 1.1 * scale() + 'px';
-      if (w.type === 'lights') for (const [side, css] of [['top', { left: 0, right: 0, top: 0, height: d }], ['left', { left: 0, top: 0, bottom: 0, width: d }], ['right', { right: 0, top: 0, bottom: 0, width: d }], ['bottom', { left: 0, right: 0, bottom: 0, height: d }]]) {
+      if (['lights', 'sparkle'].includes(w.type)) for (const [side, css] of [['top', { left: 0, right: 0, top: 0, height: d }], ['left', { left: 0, top: 0, bottom: 0, width: d }], ['right', { right: 0, top: 0, bottom: 0, width: d }], ['bottom', { left: 0, right: 0, bottom: 0, height: d }]]) {
         if (w.where === 'top' && side !== 'top' || w.where === 'sides' && side === 'bottom') continue;
         const strip = h('b'); Object.assign(strip.style, css); el.append(strip);
       }
@@ -303,7 +303,7 @@ function add(type, cx, cy) {
     if (prev && key in w) w[key] = prev[key];
   }
   if (type === 'photos') display.widgets.unshift(w); // photos go behind
-  else if (type === 'snow') { // in front of the pictures, behind the words
+  else if (['snow', 'confetti', 'fireworks'].includes(type)) { // in front of the pictures, behind the words
     const at = display.widgets.findIndex((o) => !['photos', 'camera'].includes(o.type));
     display.widgets.splice(at < 0 ? display.widgets.length : at, 0, w);
   } else display.widgets.push(w);

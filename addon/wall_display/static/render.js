@@ -115,6 +115,24 @@ var WD = (function () {
       { key: 'size', label: 'Flake size', type: 'number', value: 10, min: 3, max: 60 },
       { key: 'speed', label: 'Falls', type: 'select', value: 'slow', options: [['slow', 'Slowly'], ['fast', 'Faster']] },
       { key: 'opacity', label: 'Brightness %', type: 'number', value: 80, min: 5, max: 100 }] },
+    sparkle: { name: 'Sparkling edges', w: 1, h: 1, through: true, props: [
+      { key: 'colors', label: 'Colors', type: 'select', value: 'goldsilver', options: [['goldsilver', 'Gold and silver'], ['gold', 'Gold'], ['silver', 'Silver'], ['bright', 'Many colors']] },
+      { key: 'where', label: 'Sparkle', type: 'select', value: 'around', options: [['around', 'All the way around'], ['top', 'Along the top'], ['sides', 'Top and sides'], ['all', 'Everywhere']] },
+      { key: 'amount', label: 'Sparkles', type: 'number', value: 90, min: 1, max: 300 },
+      { key: 'size', label: 'Sparkle size', type: 'number', value: 40, min: 8, max: 120 },
+      { key: 'speed', label: 'Twinkle', type: 'select', value: 'slow', options: [['slow', 'Slow'], ['fast', 'Faster']] }] },
+    confetti: { name: 'Falling confetti', w: 1, h: 1, through: true, props: [
+      { key: 'colors', label: 'Colors', type: 'select', value: 'goldsilver', options: [['goldsilver', 'Gold and silver'], ['gold', 'Gold'], ['silver', 'Silver'], ['bright', 'Many colors']] },
+      { key: 'amount', label: 'Pieces', type: 'number', value: 45, min: 1, max: 200 },
+      { key: 'size', label: 'Size', type: 'number', value: 16, min: 4, max: 60 },
+      { key: 'speed', label: 'Falls', type: 'select', value: 'slow', options: [['slow', 'Slowly'], ['fast', 'Faster']] },
+      { key: 'opacity', label: 'Brightness %', type: 'number', value: 90, min: 5, max: 100 }] },
+    fireworks: { name: 'Fireworks', w: 1, h: 1, through: true, props: [
+      { key: 'when', label: 'Show them', type: 'select', value: 'date', options: [['date', 'From midnight on the date below'], ['always', 'All the time']] },
+      { key: 'on', label: 'Date each year, as month-day', type: 'text', value: '01-01' },
+      { key: 'minutes', label: 'Minutes they last', type: 'number', value: 15, min: 1, max: 1440 },
+      { key: 'colors', label: 'Colors', type: 'select', value: 'bright', options: [['goldsilver', 'Gold and silver'], ['gold', 'Gold'], ['silver', 'Silver'], ['bright', 'Many colors']] },
+      { key: 'size', label: 'Burst size', type: 'number', value: 260, min: 40, max: 800 }] },
     box: { name: 'Box or line', w: 0.95, h: 0.004, props: [COLOR,
       { key: 'opacity', label: 'Opacity %', type: 'number', value: 100, min: 0, max: 100 },
       { key: 'radius', label: 'Corner radius', type: 'number', value: 0, min: 0, max: 500 }] }
@@ -458,12 +476,109 @@ var WD = (function () {
         }
         return out;
       }
+    },
+    // Stars that light up near the edges, go out, and come back somewhere else.
+    sparkle: {
+      sprites: function (o) {
+        var out = [], z = Math.max(4, (+o.size || 40) / 2);
+        GLITTER(o).forEach(function (color) {
+          STARS.forEach(function (part) {
+            var r = z * part, c = r * 0.1;
+            out.push({ box: [-r, -r, 2 * r, 2 * r], cmds: [
+              { op: 'glow', x: 0, y: 0, r: r * 0.75, core: 0, color: color, alpha: 0.45 },
+              { op: 'path', x: 0, y: 0, s: 1, d: [['M', 0, -r], ['C', c, -c, c, -c, r, 0], ['C', c, c, c, c, 0, r], ['C', -c, c, -c, c, -r, 0], ['C', -c, -c, -c, -c, 0, -r], ['Z']], fill: true, lw: 0, color: color, alpha: 1 },
+              { op: 'glow', x: 0, y: 0, r: r * 0.28, core: 0.3, color: '#FFFFFF', alpha: 0.95 }] });
+          });
+        });
+        return out;
+      },
+      moves: function (o, t) {
+        var out = [], many = Math.max(1, Math.min(300, +o.amount || 90)), kinds = GLITTER(o).length * STARS.length, deep = Math.max(4, +o.size || 40) * 1.7;
+        var sides = o.where === 'top' ? [o.w] : o.where === 'sides' ? [o.w, o.h, o.h] : [o.w, o.h, o.h, o.w], all = sides.reduce(function (a, b) { return a + b; }, 0);
+        for (var i = 0; i < many; i++) {
+          var long = (2.6 + 3.4 * chance(i, 1)) * (o.speed === 'fast' ? 0.45 : 1), gone = t / 1000 / long + chance(i, 2), turn = Math.floor(gone) % 9973, k = i + turn * 31;
+          var u = chance(k, 3) * all, v = Math.pow(chance(k, 4), 1.8) * deep + 3, side = 0, x, y;
+          while (side < sides.length - 1 && u >= sides[side]) u -= sides[side++];
+          if (o.where === 'all') { x = chance(k, 3) * o.w; y = chance(k, 4) * o.h; }
+          else if (side === 0) { x = u; y = v; }
+          else if (side === 3) { x = u; y = o.h - v; }
+          else { x = side === 1 ? v : o.w - v; y = u; }
+          var light = Math.pow(Math.sin(Math.PI * (gone - Math.floor(gone))), 2);
+          out.push(Math.floor(chance(k, 5) * kinds) % kinds, Math.round(o.x + x), Math.round(o.y + y), Math.round(light * 20) / 20);
+        }
+        return out;
+      }
+    },
+    // Bits of paper that turn over as they fall. Each way they can lie is a sprite.
+    confetti: {
+      sprites: function (o) {
+        var out = [], bright = Math.max(0.05, Math.min(1, (+o.opacity || 90) / 100));
+        GLITTER(o).forEach(function (color) {
+          PAPERS.forEach(function (part) {
+            for (var f = 0; f < TURNS; f++) {
+              var z = Math.max(4, +o.size || 16) * part, flat = Math.cos(2 * Math.PI * f / TURNS), a = Math.PI * f / TURNS;
+              var w = z / 2, h = z * 0.3 * Math.max(0.12, Math.abs(flat)), r = z * 0.6, cos = Math.cos(a), sin = Math.sin(a);
+              var d = [[-w, -h], [w, -h], [w, h], [-w, h]].map(function (c, n) { return [n ? 'L' : 'M', Math.round((c[0] * cos - c[1] * sin) * 100) / 100, Math.round((c[0] * sin + c[1] * cos) * 100) / 100]; });
+              out.push({ box: [-r, -r, 2 * r, 2 * r], cmds: [{ op: 'path', x: 0, y: 0, s: 1, d: d.concat([['Z']]), fill: true, lw: 0, color: shade(color, 0.62 + 0.38 * Math.abs(flat)), alpha: bright }] });
+            }
+          });
+        });
+        return out;
+      },
+      moves: function (o, t) {
+        var out = [], many = Math.max(1, Math.min(200, +o.amount || 45)), kinds = GLITTER(o).length, size = Math.max(4, +o.size || 16), pace = o.speed === 'fast' ? 2.2 : 1;
+        for (var i = 0; i < many; i++) {
+          var near = Math.floor(chance(i, 3) * PAPERS.length), r = size * PAPERS[near] * 0.6, way = o.h + 2 * r;
+          var gone = t / 1000 * (30 + 26 * chance(i, 8)) * pace + chance(i, 4) * way, turn = Math.floor(gone / way);
+          var x = o.x + chance(i + turn % 997 * 7, 5) * o.w + Math.sin(t / 1000 * (0.5 + 0.6 * chance(i, 6)) + 6.3 * chance(i, 7)) * size * 1.6;
+          var lie = Math.floor(t / 1000 * (7 + 6 * chance(i, 9)) * pace + chance(i, 10) * TURNS) % TURNS;
+          out.push((i % kinds * PAPERS.length + near) * TURNS + lie, Math.round(x * 100) / 100, Math.round((o.y - r + gone % way) * 100) / 100, 1);
+        }
+        return out;
+      }
+    },
+    fireworks: {
+      sprites: function (o) {
+        var r = Math.max(3, (+o.size || 260) / 25);
+        return GLITTER(o).concat('#FFF1C9').map(function (color) {
+          return { box: [-r, -r, 2 * r, 2 * r], cmds: [{ op: 'glow', x: 0, y: 0, r: r, core: 0.3, color: color, alpha: 1 }] };
+        });
+      },
+      moves: function (o, t) {
+        var out = [], kinds = GLITTER(o).length, reach = +o.size || 260, UP = 0.24;
+        if (!bang(o, t)) return out;
+        for (var s = 0; s < 3; s++) {
+          var long = 3.1 + 0.5 * s, gone = t / 1000 / long + s / 3, turn = Math.floor(gone) % 9973, part = gone - Math.floor(gone), k = s + turn * 13;
+          var x = o.x + o.w * (0.18 + 0.64 * chance(k, 1)), y = o.y + o.h * (0.32 + 0.34 * chance(k, 2)), far = reach * (0.7 + 0.3 * chance(k, 3)), color = Math.floor(chance(k, 4) * kinds) % kinds;
+          for (var i = 0; i < SPARKS; i++) {
+            if (part < UP) { // on its way up
+              var rise = 1 - Math.pow(1 - part / UP, 2), lag = i * 0.02;
+              out.push(kinds, Math.round(x), Math.round(y + (o.y + o.h * 0.95 - y) * (1 - Math.max(0, rise - lag))), i < 5 ? Math.round((0.8 - i * 0.15) * 20) / 20 : 0);
+              continue;
+            }
+            var b = (part - UP) / (1 - UP), ring = i % 3 === 2 ? 0.55 : 1, nth = Math.floor(i / 3), a = 2 * Math.PI * ((ring === 1 ? (nth * 2 + i % 3) / 2 : nth + 0.5) + 0.3 * chance(i + k * 7, 5)) / (SPARKS / 3);
+            var out1 = far * ring * (0.9 + 0.1 * chance(i, 6)) * (1 - Math.pow(1 - b, 3)), light = Math.min(1, 1.5 * (1 - b));
+            out.push(i % 7 === 3 ? kinds : color, Math.round((x + Math.cos(a) * out1) * 4) / 4, Math.round((y + Math.sin(a) * out1 + far * 0.35 * b * b) * 4) / 4, Math.round(light * 20) / 20);
+          }
+        }
+        return out;
+      }
     }
   };
+  var STARS = [0.4, 0.65, 1], PAPERS = [0.7, 1], TURNS = 16, SPARKS = 36;
+  function GLITTER(o) {
+    return { gold: ['#FFD76A', '#F2B632', '#FFEBB0'], silver: ['#F4F7FB', '#C9D3DF', '#FFFFFF'], bright: ['#FFD04A', '#FF5A6E', '#58C7FF', '#7BE07B', '#C78BFF'] }[o.colors] || ['#FFD76A', '#E9EEF5', '#F2B632'];
+  }
+  // Whether it is time for the fireworks.
+  function bang(o, t) {
+    if (o.when === 'always') return true;
+    var m = /^\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*$/.exec(o.on), from = m && new Date(new Date(t).getFullYear(), m[1] - 1, +m[2]).getTime();
+    return !!m && t >= from && t < from + Math.max(1, +o.minutes || 15) * 60000;
+  }
   function flakes(o) { return Math.max(1, Math.min(300, +o.amount || 60)); }
   // The same as whole drawing commands, for the builder.
-  function moving(o, t) {
-    var sprites = LIVE[o.type].sprites(o), moves = LIVE[o.type].moves(o, t), out = [];
+  function moving(o, t, display) {
+    var sprites = LIVE[o.type].sprites(o), moves = places(o, t, display), out = [];
     for (var k = 0; k < moves.length; k += 4) {
       var s = sprites[moves[k]], x = moves[k + 1], y = moves[k + 2];
       out.push({ box: [s.box[0] + x, s.box[1] + y, s.box[2], s.box[3]], cmds: s.cmds.map(function (c) {
@@ -475,11 +590,16 @@ var WD = (function () {
     }
     return out;
   }
-  var PACE = { lights: 100, snow: 33 };
+  // Sparkles make way for fireworks.
+  function places(o, t, display) {
+    var hide = o.type === 'sparkle' && display.widgets.some(function (w) { return w.type === 'fireworks' && bang(w, t); });
+    return hide ? [] : LIVE[o.type].moves(o, t);
+  }
+  var PACE = { lights: 100, snow: 33, sparkle: 66, confetti: 33, fireworks: 33 };
   // Milliseconds between steps of what moves on this display, or 0 when nothing does.
-  function pace(display) {
+  function pace(display, nowMs) {
     return display.widgets.reduce(function (least, w) {
-      var ms = w.type === 'lights' && w.speed === 'still' ? 0 : PACE[w.type] || 0;
+      var ms = w.type === 'lights' && w.speed === 'still' || w.type === 'fireworks' && !bang(w, nowMs) ? 0 : PACE[w.type] || 0;
       return ms && (!least || ms < least) ? ms : least;
     }, 0);
   }
@@ -514,7 +634,7 @@ var WD = (function () {
         });
       });
     },
-    snow: function () { },
+    snow: function () { }, sparkle: function () { }, confetti: function () { }, fireworks: function () { },
     clock: function (p, o, data, now) {
       var time = clockText(now, o.h24), K = 0.4;
       var tail = function (size) { return o.seconds ? p.width(o, size * K, '00') + size * 0.05 : 0; };
@@ -884,7 +1004,7 @@ var WD = (function () {
       if (key) p.out[p.out.length - 1].keep = i;
       try { DRAW[o.type](p, o, data, now, ui); }
       catch (err) { p.text({ font: 'Sans', color: '#FF9F43' }, o.x, o.y + 30, 24, 'Cannot draw this ' + TYPES[o.type].name); }
-      if (LIVE[o.type] && !apart) moving(o, nowMs).forEach(function (part) { p.out.push.apply(p.out, part.cmds); });
+      if (LIVE[o.type] && !apart) moving(o, nowMs, display).forEach(function (part) { p.out.push.apply(p.out, part.cmds); });
       p.out.push({ op: 'unclip' });
       if (LIVE[o.type] && apart) p.out.push({ op: 'live', index: i });
     });
@@ -912,7 +1032,7 @@ var WD = (function () {
       return w.type === 'photos' && nowMs % (Math.max(3, +w.interval || 30) * 1000) < FADE;
     });
     var next = fading ? 50 : 1002 - nowMs % 1000;
-    return apart ? next : Math.min(next, pace(display) || next);
+    return apart ? next : Math.min(next, pace(display, nowMs) || next);
   }
 
   // For the Pi: keep the parsed data here instead of passing it every second.
@@ -950,7 +1070,7 @@ var WD = (function () {
       if (calendars !== cur.calendars) { cur.calendars = calendars; cur.events++; }
     },
     frame: function (nowMs, host, keep) {
-      return JSON.stringify({ wait: wait(cur.display, nowMs, true), pace: pace(cur.display), cmds: render(cur.display, cur.data, nowMs, host, cur.ui, true, keep && cur.kept) });
+      return JSON.stringify({ wait: wait(cur.display, nowMs, true), pace: pace(cur.display, nowMs), cmds: render(cur.display, cur.data, nowMs, host, cur.ui, true, keep && cur.kept) });
     },
     // For players before 0.14: what moves, by the index of its piece; 0 when it is as it was the time before. { index: { clip: [x, y, w, h], parts: [{ box, cmds }] } }
     live: function (nowMs, all) {
@@ -959,7 +1079,7 @@ var WD = (function () {
       cur.display.widgets.forEach(function (w, i) {
         var o = LIVE[w.type] && settle(w, cur.data);
         if (o && w.type === 'lights' && same) out[i] = 0;
-        else if (o) out[i] = { clip: [o.x, o.y, o.w, o.h], parts: moving(o, nowMs) };
+        else if (o) out[i] = { clip: [o.x, o.y, o.w, o.h], parts: moving(o, nowMs, cur.display) };
       });
       return JSON.stringify(out);
     },
@@ -973,7 +1093,7 @@ var WD = (function () {
         var fresh = !was || was.key !== key;
         if (w.type === 'lights' && !fresh && was.at === every) { out[i] = 0; return; }
         cur.sent[i] = { key: key, at: every };
-        out[i] = { clip: [o.x, o.y, o.w, o.h], moves: LIVE[w.type].moves(o, nowMs) };
+        out[i] = { clip: [o.x, o.y, o.w, o.h], moves: places(o, nowMs, cur.display) };
         if (fresh) out[i].sprites = LIVE[w.type].sprites(o);
       });
       return JSON.stringify(out);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+
+- New pieces for a party: **Sparkling edges**, **Falling confetti** and **Fireworks**, which can go off by themselves at midnight on a date.
+
 ## 0.15.0
 
 - Camera pop-ups show live video instead of a picture each second, for cameras that Home Assistant can stream with WebRTC.

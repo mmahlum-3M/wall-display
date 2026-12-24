@@ -1,7 +1,7 @@
 // Leaving out unchanged pieces must give the same picture as working out everything, at every moment and after every change.
 const assert = require('assert'), path = require('path'), WD = require(path.resolve('addon/wall_display/static/render.js'));
 const host = { measure: (t, f, s, w) => t.length * s * 0.5, capHeight: (f, s) => s * 0.7, cap: (f, s) => s * 0.7 };
-let types = ['clock', 'date', 'text', 'value', 'weather', 'forecast', 'doors', 'calendar', 'graph', 'countdown', 'box', 'lights', 'snow', 'camera', 'photos', 'button'];
+let types = ['clock', 'date', 'text', 'value', 'weather', 'forecast', 'doors', 'calendar', 'graph', 'countdown', 'box', 'lights', 'snow', 'sparkle', 'confetti', 'fireworks', 'camera', 'photos', 'button'];
 assert.deepStrictEqual(types.slice().sort(), Object.keys(WD.TYPES).sort());
 const at = (d, h, m, s) => new Date(2026, 11, d, h, m, s || 0).getTime(), iso = (t) => new Date(t).toISOString();
 const set = { value: { entity: 'sensor.a' }, weather: { entity: 'weather.a', sensor: 'sensor.a' }, forecast: { entity: 'weather.a' }, doors: { entities: [{ entity: 'binary_sensor.a', lock: 'lock.a' }] }, calendar: { entities: [{ entity: 'calendar.a', color: '#7CB342' }], hidePast: true },

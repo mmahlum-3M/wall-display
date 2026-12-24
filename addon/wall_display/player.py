@@ -30,7 +30,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 APP = Path(__file__).resolve()
 TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
 TRIAL_SECONDS = 20  # how long a new version must work before it is kept
@@ -621,6 +621,8 @@ class Screen(QWidget):
                 for place in before + self.places(now):
                     changed += place[1]
                 continue
+            for place in before[len(now["moves"]) // 4:]:  # fireworks that are over
+                changed += place[1]
             for k, place in enumerate(self.places(now)):
                 if k >= len(before):
                     changed += place[1]

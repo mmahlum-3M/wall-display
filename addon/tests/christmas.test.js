@@ -16,7 +16,8 @@ assert.equal(say(at(2027, 0, 2), { on: '12-31', stay: 5, onDay: 'Happy New Year'
 assert.ok(/month-day/.test(say(at(2026, 5, 1), { on: 'soon' })));
 
 const inside = (b) => b[0] > -260 && b[1] > -130 && b[0] + b[2] < 1340 && b[1] + b[3] < 2050;
-for (const [type, more] of [['lights', {}], ['lights', { where: 'top', colors: 'ice' }], ['lights', { where: 'sides', speed: 'fast' }], ['snow', {}], ['snow', { amount: 300, size: 60, speed: 'fast' }]]) {
+for (const [type, more] of [['lights', {}], ['lights', { where: 'top', colors: 'ice' }], ['lights', { where: 'sides', speed: 'fast' }], ['snow', {}], ['snow', { amount: 300, size: 60, speed: 'fast' }],
+  ['sparkle', {}], ['sparkle', { where: 'all', colors: 'bright', speed: 'fast', size: 120, amount: 300 }], ['sparkle', { where: 'top' }], ['confetti', {}], ['confetti', { colors: 'silver', amount: 200, size: 60, speed: 'fast' }], ['fireworks', { when: 'always' }]]) {
   const d = show(make(type, more)), t = at(2026, 11, 23, 18);
   WD.setDisplay(JSON.stringify(d)); WD.setData('{}');
   const one = JSON.parse(WD.live(t, true))[0], again = JSON.parse(WD.live(t, true))[0], later = JSON.parse(WD.live(t + 1000))[0];
@@ -37,7 +38,14 @@ for (const [type, more] of [['lights', {}], ['lights', { where: 'top', colors: '
   const frame = JSON.parse(WD.frame(t, host)); // the Pi: moving parts apart, still parts once a second
   assert.ok(frame.pace >= 30 && frame.wait > 100 || t % 1000 > 900);
   assert.equal(frame.cmds.filter((c) => c.op === 'live').length, 1); assert.ok(!frame.cmds.some((c) => c.op === 'glow'));
-  assert.ok(WD.render(d, {}, t, host).some((c) => c.op === 'glow')); assert.ok(WD.wait(d, t) <= 100); // the builder: all at once
+  assert.ok(WD.render(d, {}, t, host).some((c) => c.op === (type === 'confetti' ? 'path' : 'glow'))); assert.ok(WD.wait(d, t) <= 100); // the builder: all at once
+}
+// Fireworks start by themselves and stop again; nothing moves the rest of the year
+const party = show([make('fireworks', { minutes: 10 }), make('sparkle')]);
+WD.setDisplay(JSON.stringify(party)); WD.setData('{}');
+for (const [when, many, pace] of [[at(2026, 11, 31, 23, 59, 59), 0, 0], [at(2027, 0, 1, 0, 0, 0), 1, 33], [at(2027, 0, 1, 0, 9, 59), 1, 33], [at(2027, 0, 1, 0, 10), 0, 0], [at(2027, 5, 1), 0, 0]]) {
+  assert.equal(JSON.parse(WD.motion(when))[0].moves.length > 0, !!many); assert.equal(JSON.parse(WD.motion(when))[1].moves.length > 0, !many, 'sparkles make way');
+  assert.equal(JSON.parse(WD.frame(when, host)).pace, pace || 66);
 }
 const still = show(make('lights', { speed: 'still' }));
 WD.setDisplay(JSON.stringify(still));
