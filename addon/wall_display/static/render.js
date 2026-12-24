@@ -99,6 +99,22 @@ var WD = (function () {
       { key: 'interval', label: 'Seconds per photo', type: 'number', value: 30, min: 3, max: 86400 },
       FIT,
       { key: 'shuffle', label: 'Shuffle', type: 'bool', value: true }] },
+    countdown: { name: 'Countdown', w: 0.6, h: 0.03, props: [
+      { key: 'name', label: 'Counting down to', type: 'text', value: 'Christmas' },
+      { key: 'on', label: 'Date each year, as month-day', type: 'text', value: '12-25' },
+      { key: 'onDay', label: 'Text on the day', type: 'text', value: 'Merry Christmas!' },
+      { key: 'stay', label: 'Days to keep that text', type: 'number', value: 1, min: 1, max: 60 }].concat(STYLE, ALIGN) },
+    lights: { name: 'String of lights', w: 1, h: 1, through: true, props: [
+      { key: 'colors', label: 'Bulbs', type: 'select', value: 'classic', options: [['classic', 'Red, green, gold, blue and warm white'],
+        ['redgreen', 'Red and green'], ['warm', 'Warm white'], ['ice', 'Ice blue and white']] },
+      { key: 'where', label: 'Hang them', type: 'select', value: 'around', options: [['around', 'All the way around'], ['top', 'Along the top'], ['sides', 'Top and sides']] },
+      { key: 'size', label: 'Bulb size', type: 'number', value: 42, min: 16, max: 200 },
+      { key: 'speed', label: 'Twinkle', type: 'select', value: 'slow', options: [['slow', 'Slow'], ['fast', 'Faster'], ['still', 'Steady, no twinkle']] }] },
+    snow: { name: 'Falling snow', w: 1, h: 1, through: true, props: [
+      { key: 'amount', label: 'Flakes', type: 'number', value: 60, min: 1, max: 300 },
+      { key: 'size', label: 'Flake size', type: 'number', value: 10, min: 3, max: 60 },
+      { key: 'speed', label: 'Falls', type: 'select', value: 'slow', options: [['slow', 'Slowly'], ['fast', 'Faster']] },
+      { key: 'opacity', label: 'Brightness %', type: 'number', value: 80, min: 5, max: 100 }] },
     box: { name: 'Box or line', w: 0.95, h: 0.004, props: [COLOR,
       { key: 'opacity', label: 'Opacity %', type: 'number', value: 100, min: 0, max: 100 },
       { key: 'radius', label: 'Corner radius', type: 'number', value: 0, min: 0, max: 500 }] }
@@ -340,7 +356,114 @@ var WD = (function () {
     p.text(o, startX(o, p.width(o, size, text)), o.y + (o.h + p.cap(o, size)) / 2, size, text);
   }
 
+  // ---- Pieces that move all the time. Each gives small parts, every part with the box it stays inside,
+  // so the Pi repaints only the parts that changed instead of the whole screen.
+  var BULBS = { classic: ['#FF3B30', '#2FD15B', '#FFC23D', '#3F8CFF', '#FFE2B0'], redgreen: ['#FF3B30', '#2FD15B'],
+    warm: ['#FFD9A0'], ice: ['#8FD3FF', '#F2FAFF'] };
+  function chance(i, k) { var v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); } // the same every time
+  function shade(color, by) {
+    return '#' + [1, 3, 5].map(function (i) { return two16(Math.round(parseInt(color.substr(i, 2), 16) * by)); }).join('');
+  }
+  function two16(n) { return (n < 16 ? '0' : '') + n.toString(16); }
+  // Where the bulbs hang: u runs along the wire, v points into the display.
+  var hung = {}; // worked out once: it stays the same until the piece is changed
+  function strings(o) {
+    var key = [o.x, o.y, o.w, o.h, o.where, o.size].join();
+    if (hung.key !== key) hung = { key: key, list: hang(o) };
+    return hung.list;
+  }
+  function hang(o) {
+    var x = o.x, y = o.y, r = o.x + o.w, b = o.y + o.h, all = [
+      { len: o.w, at: function (u, v) { return [x + u, y + v]; } }, { len: o.h, at: function (u, v) { return [r - v, y + u]; } },
+      { len: o.w, at: function (u, v) { return [r - u, b - v]; } }, { len: o.h, at: function (u, v) { return [x + v, b - u]; } }];
+    var use = o.where === 'top' ? [0] : o.where === 'sides' ? [0, 1, 3] : [0, 1, 2, 3], n = 0;
+    return use.map(function (k) {
+      var s = all[k], z = Math.max(8, +o.size || 42), skip = k % 2 ? z * 1.2 : 0, room = s.len - 2 * skip; // the sides leave the corners to the top and bottom
+      var count = Math.max(1, Math.round(room / (z * 1.75)));
+      s.bulbs = [];
+      for (var i = 0; i < count; i++) {
+        var b = { u: skip + (i + 0.5) * room / count, n: n++ };
+        b.glass = glass(s, b.u, z).map(function (c) { return c.map(function (v) { return isNum(v) ? Math.round(v * 10) / 10 : v; }); });
+        s.bulbs.push(b);
+      }
+      return s;
+    });
+  }
+  function glass(s, u, z) {
+    var at = function (a, v) { return s.at(u + a * z, v * z); }, c = function (a, b, d) { return ['C'].concat(a, b, d); };
+    return [['M'].concat(at(-0.13, 0.36)), c(at(-0.38, 0.5), at(-0.34, 0.82), at(0, 1.1)), c(at(0.34, 0.82), at(0.38, 0.5), at(0.13, 0.36)), ['Z']];
+  }
+  var LIVE = {
+    lights: function (o, t) {
+      var out = [], z = Math.max(8, +o.size || 42), colors = BULBS[o.colors] || BULBS.classic, pace = o.speed === 'fast' ? 0.45 : 1;
+      strings(o).forEach(function (s) {
+        s.bulbs.forEach(function (b) {
+          var color = colors[b.n % colors.length], long = (3.5 + 4 * chance(b.n, 1)) * pace;
+          var wave = 0.5 + 0.5 * Math.sin(2 * Math.PI * (t / 1000 / long + chance(b.n, 2)));
+          var on = o.speed === 'still' ? 1 : Math.round((0.12 + 0.88 * wave) * 20) / 20; // in steps, so not every bulb changes each time
+          var c = s.at(b.u, 0.7 * z), r = z * 1.05, shine = s.at(b.u - 0.09 * z, 0.62 * z), q = z * 0.07;
+          out.push({ box: [c[0] - r, c[1] - r, 2 * r, 2 * r], cmds: [
+            { op: 'glow', x: c[0], y: c[1], r: r, core: 0, color: color, alpha: 0.6 * on },
+            { op: 'path', x: 0, y: 0, s: 1, d: b.glass, fill: true, lw: 0, color: color, alpha: on },
+            { op: 'glow', x: shine[0], y: shine[1], r: 2.4 * q, core: 0.2, color: '#FFFFFF', alpha: 0.75 * on }] });
+        });
+      });
+      return out;
+    },
+    snow: function (o, t) {
+      var out = [], many = Math.max(1, Math.min(300, +o.amount || 60)), size = Math.max(2, +o.size || 10), pace = o.speed === 'fast' ? 2.2 : 1;
+      var bright = Math.max(0.05, Math.min(1, (+o.opacity || 80) / 100));
+      for (var i = 0; i < many; i++) {
+        var near = chance(i, 3), r = size * (0.35 + 0.65 * near), way = o.h + 2 * r; // near flakes are larger and fall faster
+        var gone = t / 1000 * (22 + 34 * near) * pace + chance(i, 4) * way, turn = Math.floor(gone / way);
+        var x = o.x + chance(i + turn % 997 * 7, 5) * o.w + Math.sin(t / 1000 * (0.25 + 0.4 * chance(i, 6)) + 6.3 * chance(i, 7)) * size * 2.2;
+        var y = o.y - r + gone % way;
+        x = Math.round(x * 10) / 10; y = Math.round(y * 10) / 10;
+        out.push({ box: [x - r, y - r, 2 * r, 2 * r], cmds: [{ op: 'glow', x: x, y: y, r: r, core: 0.35, color: '#FFFFFF', alpha: bright * (0.45 + 0.55 * near) }] });
+      }
+      return out;
+    }
+  };
+  var PACE = { lights: 100, snow: 50 };
+  // Milliseconds between steps of what moves on this display, or 0 when nothing does.
+  function pace(display) {
+    return display.widgets.reduce(function (least, w) {
+      var ms = w.type === 'lights' && w.speed === 'still' ? 0 : PACE[w.type] || 0;
+      return ms && (!least || ms < least) ? ms : least;
+    }, 0);
+  }
+
   var DRAW = {
+    countdown: function (p, o, data, now) {
+      var m = /^\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*$/.exec(o.on), today = addDays(now, 0), k, text = 'Write the date as month-day, like 12-25';
+      if (m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) {
+        for (k = -1; k < 2; k++) { // the day last year may still be showing its text
+          var day = new Date(now.getFullYear() + k, m[1] - 1, +m[2]), left = Math.round((day - today) / 864e5);
+          if (left <= 0 && left > -Math.max(1, +o.stay || 1)) { text = o.onDay; break; }
+          if (left > 0) { text = left + (left === 1 ? ' day until ' : ' days until ') + o.name; break; }
+        }
+      }
+      if (text) line(p, o, text);
+    },
+    lights: function (p, o) { // the wire and the unlit bulbs; LIVE adds the light
+      var z = Math.max(8, +o.size || 42), colors = BULBS[o.colors] || BULBS.classic;
+      var path = function (d, color, lw) { p.out.push({ op: 'path', x: 0, y: 0, s: 1, d: d, fill: !lw, lw: lw || 0, color: color, alpha: 1 }); };
+      strings(o).forEach(function (s) {
+        var from = 0, d = [['M'].concat(s.at(0, 0.14 * z))], stops = s.bulbs.map(function (b) { return b.u; }).concat(s.len);
+        stops.forEach(function (u) {
+          var dip = 0.14 * z + 0.2 * z * Math.min(1, (u - from) / z / 1.75), third = (u - from) / 3;
+          d.push(['C'].concat(s.at(from + third, dip), s.at(u - third, dip), s.at(u, 0.14 * z)));
+          from = u;
+        });
+        path(d, '#1F4D33', z * 0.09);
+        s.bulbs.forEach(function (b) {
+          var at = function (a, v) { return s.at(b.u + a * z, v * z); };
+          path(b.glass, shade(colors[b.n % colors.length], 0.3));
+          path([['M'].concat(at(-0.15, 0.1)), ['L'].concat(at(0.15, 0.1)), ['L'].concat(at(0.15, 0.4)), ['L'].concat(at(-0.15, 0.4)), ['Z']], '#2A6B47');
+        });
+      });
+    },
+    snow: function () { },
     clock: function (p, o, data, now) {
       var time = clockText(now, o.h24), K = 0.4;
       var tail = function (size) { return o.seconds ? p.width(o, size * K, '00') + size * 0.05 : 0; };
@@ -666,7 +789,8 @@ var WD = (function () {
     p.out.push({ op: 'unclip' });
   }
 
-  function render(display, data, nowMs, host, ui) {
+  // apart: leave what moves to the host, which asks for it with live()
+  function render(display, data, nowMs, host, ui, apart) {
     var p = new Painter(host), now = new Date(nowMs);
     p.rect(0, 0, display.width, display.height, display.background || '#000000');
     display.widgets.forEach(function (w, i) {
@@ -675,12 +799,14 @@ var WD = (function () {
       o.index = i;
       stretch(p, o, data, now, display);
       // Capitals fill the box of a line of text, so leave room below for letters like g.
-      var spill = ['clock', 'date', 'text', 'value'].indexOf(o.type) >= 0 ? o.h * 0.4 : 0;
+      var spill = ['clock', 'date', 'text', 'value', 'countdown'].indexOf(o.type) >= 0 ? o.h * 0.4 : 0;
       p.shadow = !!o.shadow;
       p.out.push({ op: 'clip', x: o.x, y: o.y - spill, w: o.w, h: o.h + 2 * spill });
       try { DRAW[o.type](p, o, data, now, ui); }
       catch (err) { p.text({ font: 'Sans', color: '#FF9F43' }, o.x, o.y + 30, 24, 'Cannot draw this ' + TYPES[o.type].name); }
+      if (LIVE[o.type] && !apart) LIVE[o.type](o, nowMs).forEach(function (part) { p.out.push.apply(p.out, part.cmds); });
       p.out.push({ op: 'unclip' });
+      if (LIVE[o.type] && apart) p.out.push({ op: 'live', index: i });
     });
     p.shadow = false;
     drawPopup(p, display, data, ui);
@@ -701,11 +827,12 @@ var WD = (function () {
   }
 
   // Milliseconds until the picture changes next.
-  function wait(display, nowMs) {
+  function wait(display, nowMs, apart) {
     var fading = display.widgets.some(function (w) {
       return w.type === 'photos' && nowMs % (Math.max(3, +w.interval || 30) * 1000) < FADE;
     });
-    return fading ? 50 : 1002 - nowMs % 1000;
+    var next = fading ? 50 : 1002 - nowMs % 1000;
+    return apart ? next : Math.min(next, pace(display) || next);
   }
 
   // For the Pi: keep the parsed data here instead of passing it every second.
@@ -738,7 +865,18 @@ var WD = (function () {
     },
     setData: function (json) { cur.data = JSON.parse(json); },
     frame: function (nowMs, host) {
-      return JSON.stringify({ wait: wait(cur.display, nowMs), cmds: render(cur.display, cur.data, nowMs, host, cur.ui) });
+      return JSON.stringify({ wait: wait(cur.display, nowMs, true), pace: pace(cur.display), cmds: render(cur.display, cur.data, nowMs, host, cur.ui, true) });
+    },
+    // What moves, by the index of its piece; 0 when it is as it was the time before. { index: { clip: [x, y, w, h], parts: [{ box, cmds }] } }
+    live: function (nowMs, all) {
+      var out = {}, every = Math.floor(nowMs / PACE.lights), same = !all && every === cur.lit;
+      cur.lit = every;
+      cur.display.widgets.forEach(function (w, i) {
+        var o = LIVE[w.type] && settle(w, cur.data);
+        if (o && w.type === 'lights' && same) out[i] = 0;
+        else if (o) out[i] = { clip: [o.x, o.y, o.w, o.h], parts: LIVE[w.type](o, nowMs) };
+      });
+      return JSON.stringify(out);
     }
   };
 })();

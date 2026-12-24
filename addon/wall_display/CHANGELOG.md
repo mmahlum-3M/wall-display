@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- String of lights: twinkling bulbs around the edge of a display, along the top, or down the sides. Choose the colors, size and twinkle.
+- Falling snow, in front of the photos and behind the words. Choose how many flakes, their size, speed and brightness.
+- Countdown: the days until a date each year, and your own text on the day.
+- Lights and snow cover the whole display, so clicks in the builder go through them. Click the background to find buttons for changing them.
+
 ## 0.12.1
 
 - The Camera piece can fade when its picture changes, for a slideshow that Home Assistant shows as a camera.

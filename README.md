@@ -114,6 +114,7 @@ The forecast shows it when the weather service gives one. Home Assistant's defau
 
 - **Button** needs a touchscreen. A screen can only do what the buttons on its current display do. Use **Ask for a second tap** for locks and garage doors.
 - **Camera** shows a new still picture every few seconds, not live video.
+- **String of lights** and **Falling snow** cover the whole display, so clicks go through them. Click the background, then use the **Change** buttons on the right. **Countdown** shows the days until a date each year.
 - **Conditions**, at the bottom of every piece's settings, change its color, hide it or show it depending on any entity. If the entity has no value, only "unavailable or unknown" is true.
 
 ## If the connection drops

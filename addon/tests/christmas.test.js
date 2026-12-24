@@ -1,0 +1,34 @@
+// Countdown, lights and snow. Run: node addon/tests/christmas.test.js
+'use strict';
+const assert = require('assert'), WD = require('../wall_display/static/render.js');
+const host = { measure: (t, f, s) => t.length * s * 0.5, cap: (f, s) => s * 0.7 };
+const at = (...d) => new Date(...d).getTime();
+const make = (type, more) => Object.assign(WD.create(type), { x: 0, y: 0, w: 1080, h: 1920 }, more);
+const show = (w) => ({ width: 1080, height: 1920, background: '#000000', widgets: [].concat(w) });
+const say = (when, more) => (WD.render(show(make('countdown', Object.assign({ h: 50 }, more))), {}, when, host).find((c) => c.op === 'text') || {}).text;
+assert.equal(say(at(2026, 11, 23, 18, 40)), '2 days until Christmas');
+assert.equal(say(at(2026, 11, 24, 23, 59)), '1 day until Christmas');
+assert.equal(say(at(2026, 11, 25, 0, 0)), 'Merry Christmas!');
+assert.equal(say(at(2026, 11, 26, 12), { stay: 2 }), 'Merry Christmas!');
+assert.equal(say(at(2026, 11, 26, 12)), '364 days until Christmas');
+assert.equal(say(at(2026, 5, 1), { on: '1/1', name: 'New Year' }), '214 days until New Year');
+assert.equal(say(at(2027, 0, 2), { on: '12-31', stay: 5, onDay: 'Happy New Year' }), 'Happy New Year');
+assert.ok(/month-day/.test(say(at(2026, 5, 1), { on: 'soon' })));
+
+const inside = (b) => b[0] > -260 && b[1] > -130 && b[0] + b[2] < 1340 && b[1] + b[3] < 2050;
+for (const [type, more] of [['lights', {}], ['lights', { where: 'top', colors: 'ice' }], ['lights', { where: 'sides', speed: 'fast' }], ['snow', {}], ['snow', { amount: 300, size: 60, speed: 'fast' }]]) {
+  const d = show(make(type, more)), t = at(2026, 11, 23, 18);
+  WD.setDisplay(JSON.stringify(d)); WD.setData('{}');
+  const one = JSON.parse(WD.live(t, true))[0], again = JSON.parse(WD.live(t, true))[0], later = JSON.parse(WD.live(t + 1000))[0];
+  assert.deepEqual(one, again); assert.notDeepEqual(one, later);
+  assert.ok(one.parts.length && one.parts.every((p) => inside(p.box) && p.cmds.every((c) => c.alpha >= 0 && c.alpha <= 1 && !JSON.stringify(c).includes('null'))));
+  if (type === 'lights') { WD.live(t); assert.equal(JSON.parse(WD.live(t + 1))[0], 0); }
+  const frame = JSON.parse(WD.frame(t, host)); // the Pi: moving parts apart, still parts once a second
+  assert.ok(frame.pace >= 50 && frame.wait > 100 || t % 1000 > 900);
+  assert.equal(frame.cmds.filter((c) => c.op === 'live').length, 1); assert.ok(!frame.cmds.some((c) => c.op === 'glow'));
+  assert.ok(WD.render(d, {}, t, host).some((c) => c.op === 'glow')); assert.ok(WD.wait(d, t) <= 100); // the builder: all at once
+}
+const still = show(make('lights', { speed: 'still' }));
+WD.setDisplay(JSON.stringify(still));
+assert.equal(JSON.parse(WD.frame(0, host)).pace, 0); assert.equal(WD.wait(show([]), 0), 1002);
+console.log('christmas ok');

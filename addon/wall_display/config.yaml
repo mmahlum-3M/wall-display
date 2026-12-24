@@ -1,5 +1,5 @@
 name: Wall Display
-version: "0.12.1"
+version: "0.13.0"
 slug: wall_display
 description: Build wall displays by drag and drop and show them on linked screens
 arch: [amd64, aarch64]

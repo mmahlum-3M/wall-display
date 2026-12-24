@@ -137,6 +137,14 @@ function boxes() {
   overlay.replaceChildren(...display.widgets.map((w, i) => {
     const el = h('div', { className: 'item' + (picked.includes(w) ? picked.length > 1 ? ' on many' : ' on' : ''), title: WD.TYPES[w.type]?.name || w.type });
     if (follows(w)) el.classList.add('auto');
+    if (WD.TYPES[w.type]?.through) {
+      el.classList.add('through');
+      const d = w.size * 1.1 * scale() + 'px';
+      if (w.type === 'lights') for (const [side, css] of [['top', { left: 0, right: 0, top: 0, height: d }], ['left', { left: 0, top: 0, bottom: 0, width: d }], ['right', { right: 0, top: 0, bottom: 0, width: d }], ['bottom', { left: 0, right: 0, bottom: 0, height: d }]]) {
+        if (w.where === 'top' && side !== 'top' || w.where === 'sides' && side === 'bottom') continue;
+        const strip = h('b'); Object.assign(strip.style, css); el.append(strip);
+      }
+    }
     for (const [dx, dy, cur] of [[0, 0, 'nwse'], [1, 0, 'nesw'], [0, 1, 'nesw'], [1, 1, 'nwse'], [.5, 0, 'ns'], [.5, 1, 'ns'], [0, .5, 'ew'], [1, .5, 'ew']]) {
       const k = h('i'); k.dataset.dx = dx; k.dataset.dy = dy;
       Object.assign(k.style, { left: `calc(${dx * 100}% - 6px)`, top: `calc(${dy * 100}% - 6px)`, cursor: cur + '-resize' });
@@ -294,7 +302,11 @@ function add(type, cx, cy) {
     const prev = type !== 'box' && [...display.widgets].reverse().find((o) => key in o && o.type !== 'box');
     if (prev && key in w) w[key] = prev[key];
   }
-  if (type === 'photos') display.widgets.unshift(w); else display.widgets.push(w); // photos go behind
+  if (type === 'photos') display.widgets.unshift(w); // photos go behind
+  else if (type === 'snow') { // in front of the pictures, behind the words
+    const at = display.widgets.findIndex((o) => !['photos', 'camera'].includes(o.type));
+    display.widgets.splice(at < 0 ? display.widgets.length : at, 0, w);
+  } else display.widgets.push(w);
   selected = display.widgets.indexOf(w);
   change();
 }
@@ -444,6 +456,7 @@ function settings() {
     color.oninput = () => { display.background = color.value; change('bg', false); };
     return panel.replaceChildren(h('h2', { textContent: 'This display' }), row('Name', name),
       row('Screen shape', select(Object.entries({ [size]: 'Custom', ...SIZES }), size, (v) => { resize(...v.split('x').map(Number)); settings(); })), sides, row('Background', color), ...arrive,
+      ...display.widgets.map((w, i) => WD.TYPES[w.type]?.through && h('button', { className: 'pick', textContent: `Change: ${WD.TYPES[w.type].name}`, onclick: () => { group = []; selected = i; boxes(); settings(); } })).filter(Boolean),
       h('div', { className: 'buttons' }, h('button', { textContent: 'Show from a script', onclick: scriptHelp }),
         h('button', { textContent: 'Duplicate', onclick: duplicateDisplay }),
         h('button', { textContent: 'Export', title: 'Save this display as a file', onclick: exportDisplay }),

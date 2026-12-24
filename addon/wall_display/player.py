@@ -25,11 +25,11 @@ from urllib.parse import quote, urlsplit
 import aiohttp
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QImageReader, QKeySequence,
-                           QPainter, QPainterPath, QPen, QPixmap, QShortcut, QTransform)
+                           QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion, QShortcut, QTransform)
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import QApplication, QWidget
 
-VERSION = "0.12.1"
+VERSION = "0.13.0"
 APP = Path(__file__).resolve()
 TRIAL = APP.with_name("trial")  # there while run.sh tries out a new version of this file
 TRIAL_SECONDS = 20  # how long a new version must work before it is kept
@@ -410,6 +410,11 @@ class Screen(QWidget):
         self.dirty = self.missing = self.painted = False
         self.moving = QTimer(self, interval=20, timerType=Qt.PreciseTimer)
         self.moving.timeout.connect(self.update)
+        self.live: dict[int, dict] = {}  # what moves all the time, such as lights and snow
+        self.layers: list[QPixmap] | None = None  # the still picture, one part below each moving piece and one on top
+        self.glows: dict[tuple, QPixmap] = {}
+        self.living = QTimer(self, timerType=Qt.PreciseTimer)
+        self.living.timeout.connect(self.live_step)
         self.at = QTransform()  # display coordinates to window coordinates
         self.timer = QTimer(self, singleShot=True, timerType=Qt.PreciseTimer)
         self.timer.timeout.connect(self.frame)
@@ -468,7 +473,30 @@ class Screen(QWidget):
 
     def redraw(self) -> None:
         self.dirty = True
+        self.layers = None
         self.update()
+
+    def get_live(self, everything: bool = False) -> None:
+        result = self.call("live", self.engine.toScriptValue(time.time() * 1000), self.engine.toScriptValue(everything))
+        new = json.loads(result.toString()) if result is not None else {}
+        self.live = {int(k): v or self.live.get(int(k), {"clip": [0, 0, 0, 0], "parts": []}) for k, v in new.items()}
+
+    def live_step(self) -> None:
+        """Move the lights and snow on, and repaint only the parts of the screen where they changed."""
+        if not self.on or self.change or not self.isVisible() or self.window().isMinimized():
+            return
+        old = self.live
+        self.get_live()
+        changed = QRegion()
+        for i, now in self.live.items():
+            was = old.get(i, {"parts": []})["parts"]
+            if was is now["parts"]:
+                continue
+            for k, part in enumerate(now["parts"]):
+                if k >= len(was) or part != was[k]:
+                    for box in ([was[k]["box"]] if k < len(was) else []) + [part["box"]]:
+                        changed += self.at.mapRect(QRectF(*box)).toAlignedRect().adjusted(-1, -1, 1, 1)
+        self.update(changed)
 
     def begin_change(self, display: dict) -> None:
         """Keep a picture of the old display, to move from it to the new one."""
@@ -521,6 +549,13 @@ class Screen(QWidget):
             if result is not None:
                 out = json.loads(result.toString())
                 self.cmds, wait = out["cmds"], out["wait"]
+                if any(c["op"] == "live" for c in self.cmds):
+                    self.get_live(True)
+                pace = out.get("pace", 0)
+                if not pace:
+                    self.living.stop()
+                elif not self.living.isActive() or self.living.interval() != pace:
+                    self.living.start(pace)
         self.timer.start(max(20, int(wait)))
         self.redraw()
 
@@ -584,6 +619,7 @@ class Screen(QWidget):
 
     def resizeEvent(self, event) -> None:
         self.images.clear()  # they were scaled for the old size
+        self.layers = None
         self.end_change()
         super().resizeEvent(event)
 
@@ -593,7 +629,7 @@ class Screen(QWidget):
             self.link.want(name, QSize(round(c["w"] * scale), round(c["h"] * scale)), c["fit"])
         return self.images[name]
 
-    def paintEvent(self, _event) -> None:
+    def paintEvent(self, event) -> None:
         self.painted = False
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
@@ -601,7 +637,7 @@ class Screen(QWidget):
         if not self.on:
             self.end_change()
         elif not self.change or not self.paint_change(p):
-            self.scene(p)
+            self.scene(p, event.region())
         self.painted = True
 
     def works(self) -> bool:
@@ -644,9 +680,9 @@ class Screen(QWidget):
             p.drawPixmap(0, 0, c["old"])
         return True
 
-    def scene(self, p: QPainter) -> None:
-        self.missing = False
+    def scene(self, p: QPainter, region: QRegion | None = None) -> None:
         if not self.engine or not self.display:
+            self.missing = False
             # First start: the drawing code only arrives after linking, so show messages plainly.
             lines = [w["text"] for w in (self.display or {}).get("widgets", []) if w["type"] == "text"]
             w, h = self.width(), self.height()
@@ -671,14 +707,87 @@ class Screen(QWidget):
         p.translate(-dw / 2, -dh / 2)
         self.at = p.worldTransform()
         p.setClipRect(QRectF(0, 0, dw, dh))
-        self.used: set[str] = set()
-        for c in self.cmds:
-            self.draw(p, c, scale * self.devicePixelRatioF())
-        for name in set(self.images) - self.used:
-            del self.images[name]
+        moving = [c["index"] for c in self.cmds if c["op"] == "live"]
+        if not moving:
+            self.start_pictures()
+            for c in self.cmds:
+                self.draw(p, c, scale * self.devicePixelRatioF())
+            self.end_pictures()
+        else:
+            if self.layers is None:
+                self.layers = self.still(p, scale)
+            for n, layer in enumerate(self.layers):
+                p.save()
+                p.resetTransform()
+                p.drawPixmap(0, 0, layer)
+                p.restore()
+                if n < len(moving):
+                    self.draw_live(p, self.live.get(moving[n]), region, scale)
         if self.brightness < 100 and not (self.panel and self.panel.light):
             p.setOpacity(1 - self.brightness / 100)
             p.fillRect(QRectF(0, 0, dw, dh), Qt.black)
+
+    def start_pictures(self) -> None:
+        self.missing = False
+        self.used: set[str] = set()
+
+    def end_pictures(self) -> None:
+        for name in set(self.images) - self.used:
+            del self.images[name]
+
+    def still(self, like: QPainter, scale: float) -> list[QPixmap]:
+        """Everything that stands still, drawn once: a picture for below each moving piece and one for on top."""
+        out, rest = [], list(self.cmds)
+        self.start_pictures()
+        while True:
+            end = next((k for k, c in enumerate(rest) if c["op"] == "live"), len(rest))
+            layer = QPixmap(self.size() * self.devicePixelRatioF())
+            layer.setDevicePixelRatio(self.devicePixelRatioF())
+            layer.fill(Qt.transparent if out else Qt.black)
+            q = QPainter(layer)
+            q.setRenderHints(like.renderHints())
+            q.setTransform(self.at)
+            q.setClipRect(QRectF(0, 0, self.display["width"], self.display["height"]))
+            for c in rest[:end]:
+                self.draw(q, c, scale * self.devicePixelRatioF())
+            q.end()
+            out.append(layer)
+            if end == len(rest):
+                break
+            rest = rest[end + 1:]
+        self.end_pictures()
+        return out
+
+    def draw_live(self, p: QPainter, piece: dict | None, region: QRegion | None, scale: float) -> None:
+        if not piece:
+            return
+        p.save()
+        p.setClipRect(QRectF(*piece["clip"]), Qt.IntersectClip)
+        for part in piece["parts"]:
+            if region is None or region.intersects(self.at.mapRect(QRectF(*part["box"])).toAlignedRect()):
+                for c in part["cmds"]:
+                    self.draw(p, c, scale * self.devicePixelRatioF())
+        p.restore()
+
+    def glow(self, color: str, core: float, r: float) -> QPixmap:
+        """A soft round light, kept as a picture because it is drawn many times a second."""
+        size = max(4, min(256, round(2 * r)))
+        key = color, core, size
+        if key not in self.glows:
+            if len(self.glows) > 200:
+                self.glows.clear()
+            pic = QPixmap(size, size)
+            pic.fill(Qt.transparent)
+            shade = QRadialGradient(size / 2, size / 2, size / 2)
+            for at, alpha in ((0, 1), (core, 1), (core + (1 - core) * 0.5, 0.31), (1, 0)):
+                c = QColor(color)
+                c.setAlphaF(alpha)
+                shade.setColorAt(at, c)
+            q = QPainter(pic)
+            q.fillRect(pic.rect(), shade)
+            q.end()
+            self.glows[key] = pic
+        return self.glows[key]
 
     def draw(self, p: QPainter, c: dict, scale: float) -> None:
         op = c["op"]
@@ -730,6 +839,9 @@ class Screen(QWidget):
             else:
                 p.strokePath(path, QPen(QColor(c["color"]), c["lw"], Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.restore()
+        elif op == "glow":
+            pic = self.glow(c["color"], c["core"], c["r"] * scale)
+            p.drawPixmap(QRectF(c["x"] - c["r"], c["y"] - c["r"], 2 * c["r"], 2 * c["r"]), pic, QRectF(pic.rect()))
         elif op == "photo":
             self.used |= {c["name"], c["prev"], c["next"]}
             box = QRectF(c["x"], c["y"], c["w"], c["h"])

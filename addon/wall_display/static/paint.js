@@ -67,6 +67,10 @@ function WDPaint(redraw) {
         if (c.fill) { ctx.fillStyle = c.color; ctx.fill(); }
         else { ctx.strokeStyle = c.color; ctx.lineWidth = c.lw; ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke(); }
         ctx.restore();
+      } else if (c.op === 'glow') {
+        const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, c.r);
+        for (const [at, a] of [[0, 'ff'], [c.core, 'ff'], [c.core + (1 - c.core) * .5, '50'], [1, '00']]) g.addColorStop(at, c.color + a);
+        ctx.fillStyle = g; ctx.fillRect(c.x - c.r, c.y - c.r, 2 * c.r, 2 * c.r);
       } else if (c.op === 'photo') {
         ctx.fillStyle = '#000'; ctx.fillRect(c.x, c.y, c.w, c.h);
         if (c.alpha < 1) photo(ctx, c, image(c.prev), 1);
