@@ -535,7 +535,13 @@ async def test_popup(request):
     a, pid = request.app[APP], request.match_info["id"]
     if pid not in a.store.popups:
         raise web.HTTPNotFound(text="That pop-up is gone.")
-    a.popups.test(pid)
+    uid = (await request.json()).get("unit") if request.can_read_body else None  # without one: every screen it is for
+    if uid is not None:
+        if uid not in a.store.units:
+            raise web.HTTPNotFound(text="That screen is gone.")
+        if a.store.popups[pid]["units"] is not None and uid not in a.store.popups[pid]["units"]:
+            raise web.HTTPBadRequest(text="That pop-up is not for this screen.")
+    a.popups.test(pid, uid)
     return web.json_response({"screens": [a.store.units[u]["name"] for u in a.sockets if u in a.store.units
                                           and a.store.units[u]["display"] and a.popups.camera_for(u)]})
 

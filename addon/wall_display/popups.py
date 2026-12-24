@@ -52,7 +52,7 @@ class Popups:
     def __init__(self, app, clock=time.monotonic):
         self.app, self.clock = app, clock
         self.on: dict[str, bool] = {}  # sensors, as last seen
-        self.runs: dict[str, dict] = {}  # pop-ups that are open: number, start, since, until
+        self.runs: dict[str, dict] = {}  # pop-ups that are open: number, start, until, only (the screens of a test)
         self.off_at: dict[str, float] = {}
         self.closed: set[tuple[str, str]] = set()  # closed by a tap: pop-up, screen
         self.sent: dict[str, dict] = {}
@@ -101,7 +101,7 @@ class Popups:
         if test or p["size"] == "large" or now - self.off_at.get(i, -math.inf) >= 60:
             self.closed = {c for c in self.closed if c[0] != i}
         self.count += 1
-        self.runs[i] = {"number": self.count, "start": now, "until": None}
+        self.runs[i] = {"number": self.count, "start": now, "until": None, "only": None}
         self.wake.set()
 
     def end(self, i: str) -> None:
@@ -110,8 +110,20 @@ class Popups:
             self.runs[i]["until"] = self.clock() + self.app.store.popups[i]["seconds"]
             self.wake.set()
 
-    def test(self, i: str) -> None:
-        self.begin(i, test=True)
+    def test(self, i: str, uid: str | None = None) -> None:
+        """Open it now, on one screen or on all of its own."""
+        self.tidy()
+        if uid is None:
+            self.begin(i, test=True)
+        else:
+            self.closed.discard((i, uid))
+            self.wake.set()
+            run = self.runs.get(i)
+            if run and run["only"] is None:
+                return  # it is open for real, so leave it to its sensor
+            self.count += 1
+            self.runs[i] = {"number": self.count, "start": self.clock(), "until": None,
+                            "only": {uid, *(run["only"] if run else ())}}
         self.runs[i]["until"] = self.clock() + self.app.store.popups[i]["seconds"]
 
     def close(self, uid: str) -> None:
@@ -143,7 +155,8 @@ class Popups:
         unit, popups = self.app.store.units.get(uid), self.app.store.popups
         if not unit or not unit.get("on", True):
             return {}
-        here = [i for i in self.runs if (i, uid) not in self.closed
+        here = [i for i, run in self.runs.items() if (i, uid) not in self.closed
+                and (run["only"] is None or uid in run["only"])
                 and (popups[i]["units"] is None or uid in popups[i]["units"])]
         if not here:
             return {}

@@ -46,5 +46,12 @@ summary span { color: var(--dim); }
 details label { display: block; margin-bottom: 12px; color: var(--dim); font-size: 14px; }
 select { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 8px 10px; font: inherit; font-size: 16px; color: var(--text); background: #2a323a; border: 1px solid var(--line); border-radius: 8px; }
 
+.tests { display: grid; gap: 8px; }
+.tests button { min-height: 44px; padding: 8px 12px; font: inherit; color: var(--text); background: #2a323a; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; cursor: pointer; }
+.tests button:active { background: #35404a; }
+.tests button:disabled { opacity: .45; }
+.told { margin: 8px 0 12px; color: var(--dim); font-size: 14px; }
+.told:empty { margin: 0 0 12px; }
+
 footer { margin: 20px 4px 0; display: flex; gap: 10px; align-items: center; color: var(--dim); font-size: 14px; }
 footer a { color: var(--accent); padding: 10px 0; }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.4
+
+- Remote on a phone: test a camera pop-up on one screen.
+
 ## 0.14.3
 
 - Photos fade in smoothly on a Raspberry Pi, and the snow keeps falling while they do.

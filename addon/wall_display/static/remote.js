@@ -2,7 +2,7 @@
 // The remote for a phone: what each linked screen shows, on or off, brightness and transition.
 const $ = (id) => document.getElementById(id);
 const POLL = 3000, PICTURES = 20000, FRAME = { w: 100, h: 132 };
-let server = { displays: {}, units: [], pending: [] }, transitions = [['', 'Set by the display']];
+let server = { displays: {}, units: [], pending: [], popups: {} }, transitions = [['', 'Set by the display']];
 const cards = new Map();     // screen id -> its card
 const pictures = new Map();  // display id -> { canvas, data }
 
@@ -63,10 +63,26 @@ function card(id) {
   const time = h('select', { onchange: () => send({ seconds: +time.value }) });
   const timeRow = h('label', { textContent: 'Time it takes' }, time);
   const summary = h('span');
+  const buttons = h('div', { className: 'tests' }), told = h('p', { className: 'told' });
+  told.setAttribute('role', 'status');
+  const tests = h('details', {}, h('summary', { textContent: 'Test a pop-up' }), buttons, told);
+  async function test(key, button) {
+    const u = server.units.find((x) => x.id === id), p = server.popups[key];
+    if (!u || !p) return;
+    const why = !u.online ? 'This screen is not connected.' : !u.on ? 'This screen is off. Pop-ups only show on a screen that is on.'
+      : !u.display ? 'This screen shows nothing. Choose a display first.' : '';
+    if (why) { told.textContent = why; return; }
+    button.disabled = true;
+    try {
+      const { screens } = await api(`popups/${key}/test`, { unit: id });
+      told.textContent = screens.includes(u.name) ? `Showing “${popupName(p)}” on ${u.name}. A tap on the screen closes it.` : 'The pop-up did not open. Try again.';
+    } catch (e) { told.textContent = e.message; }
+    button.disabled = false;
+  }
   const root = h('section', { className: 'screen' }, h('div', { className: 'top' }, h('div', {}, name, state), power), displays,
     h('div', { className: 'label' }, 'Brightness', percent), level,
-    h('details', {}, h('summary', {}, 'Transition: ', summary), h('label', { textContent: 'How the screen changes display' }, kind), timeRow));
-  let tiles = '';
+    h('details', {}, h('summary', {}, 'Transition: ', summary), h('label', { textContent: 'How the screen changes display' }, kind), timeRow), tests);
+  let tiles = '', popups = '';
 
   function update(u) {
     name.textContent = u.name;
@@ -99,6 +115,17 @@ function card(id) {
       }
     }
 
+    const mine = Object.entries(server.popups).filter(([, p]) => !p.units || p.units.includes(id)).map(([k, p]) => [k, popupName(p)]);
+    if (popups !== JSON.stringify(mine)) {
+      popups = JSON.stringify(mine);
+      told.textContent = '';
+      buttons.replaceChildren(...mine.map(([key, text]) => {
+        const b = h('button', { type: 'button', textContent: text, onclick: () => test(key, b) });
+        return b;
+      }));
+    }
+    tests.hidden = !mine.length;
+
     const times = [...new Set([0, 0.5, 1, 1.5, 2, 3, 5, 10, u.seconds])].sort((a, b) => a - b);
     fill(kind, transitions, u.transition);
     fill(time, times.map((s) => [String(s), s ? `${s} second${s === 1 ? '' : 's'}` : 'Set by the display']), String(u.seconds));
@@ -107,6 +134,7 @@ function card(id) {
   }
   return { root, update };
 }
+const popupName = (p) => p.label || p.camera.replace('camera.', '').replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
 function fill(select, options, value) {
   const now = JSON.stringify(options);
   if (select.dataset.options !== now) {

@@ -97,6 +97,23 @@ class Test(unittest.TestCase):
         self.app.popups.test("bell")
         self.assertEqual(self.size(), "large", "the Test button works anyway")
 
+    def test_on_one_screen(self):
+        self.app.popups.test("person", "a")
+        self.assertEqual((self.size("a"), self.size("b")), ("small", None))
+        self.now += 5
+        self.app.popups.test("person", "b")
+        self.assertEqual((self.size("a"), self.size("b")), ("small", "small"), "a second test keeps the first")
+        self.now += 11
+        self.assertEqual((self.size("a"), self.size("b")), (None, None))
+        self.app.popups.test("person", "a")
+        self.set(PERSON, "on")
+        self.assertEqual(self.size("b"), "small", "a real one still opens everywhere")
+        self.app.popups.close("a")
+        self.app.popups.test("person", "a")
+        self.assertEqual(self.size("a"), "small", "opens again after a tap closed it")
+        self.now += 60
+        self.assertEqual((self.size("a"), self.size("b")), ("small", "small"), "a test does not cut a real one short")
+
     def test_old_news(self):
         self.app.ha.states[PERSON]["state"] = "on"
         self.app.state_changed(None)  # already on when connecting
