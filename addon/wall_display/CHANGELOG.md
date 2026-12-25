@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- A **Text** piece can fill in the year by itself: write `{new year}` for the New Year that is nearest (in December that is already the next one), or `{year}` for this year.
+
 ## 0.16.0
 
 - New pieces for a party: **Sparkling edges**, **Falling confetti** and **Fireworks**, which can go off by themselves at midnight on a date.

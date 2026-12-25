@@ -33,7 +33,7 @@ var WD = (function () {
         ['long', 'Monday, December 21'], ['short', 'Mon, Dec 21'], ['day', 'Monday'],
         ['date', 'December 21'], ['year', 'December 21, 2026']] }].concat(STYLE, ALIGN) },
     text: { name: 'Text', w: 0.4, h: 0.04, props: [
-      { key: 'text', label: 'Text', type: 'text', value: 'Text' }].concat(STYLE, ALIGN) },
+      { key: 'text', label: 'Text ({new year} and {year} fill in the year)', type: 'text', value: 'Text' }].concat(STYLE, ALIGN) },
     value: { name: 'Sensor value', w: 0.2, h: 0.04, props: [
       { key: 'entity', label: 'Entity', type: 'entity', value: '' },
       { key: 'attribute', label: 'Attribute (blank = state)', type: 'attribute', value: '' },
@@ -653,7 +653,10 @@ var WD = (function () {
       };
       line(p, o, f(DAYS[now.getDay()], MONTHS[now.getMonth()], now.getDate()), f('Wednesday', 'September', 30));
     },
-    text: function (p, o) { if (o.text) line(p, o, o.text); },
+    text: function (p, o, data, now) {
+      var year = now.getFullYear(), next = now.getMonth() < 6 ? year : year + 1; // the New Year that is nearest
+      if (o.text) line(p, o, String(o.text).replace(/\{\s*new year\s*\}/gi, next).replace(/\{\s*year\s*\}/gi, year));
+    },
     value: function (p, o, data) {
       var s = stateOf(data, o.entity), v = s ? (o.attribute ? s.attributes[o.attribute] : s.state) : null;
       var bad = missing(v), unit = o.units && s && !o.attribute && s.attributes.unit_of_measurement;

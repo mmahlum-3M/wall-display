@@ -15,6 +15,11 @@ assert.equal(say(at(2026, 5, 1), { on: '1/1', name: 'New Year' }), '214 days unt
 assert.equal(say(at(2027, 0, 2), { on: '12-31', stay: 5, onDay: 'Happy New Year' }), 'Happy New Year');
 assert.ok(/month-day/.test(say(at(2026, 5, 1), { on: 'soon' })));
 
+// The year in a text works itself out
+const says = (when, text) => WD.render(show(make('text', { h: 50, text })), {}, when, host).find((c) => c.op === 'text').text;
+for (const [when, year] of [[at(2026, 11, 27), 2027], [at(2026, 11, 31, 23, 59, 59), 2027], [at(2027, 0, 1), 2027], [at(2027, 0, 4), 2027], [at(2027, 11, 27), 2028], [at(2028, 0, 1), 2028]]) assert.equal(says(when, 'Happy New Year {new year}'), 'Happy New Year ' + year);
+assert.equal(says(at(2026, 11, 31), '{year} {Year} {other}'), '2026 2026 {other}'); assert.equal(says(at(2026, 5, 1), 'Text'), 'Text');
+
 const inside = (b) => b[0] > -260 && b[1] > -130 && b[0] + b[2] < 1340 && b[1] + b[3] < 2050;
 for (const [type, more] of [['lights', {}], ['lights', { where: 'top', colors: 'ice' }], ['lights', { where: 'sides', speed: 'fast' }], ['snow', {}], ['snow', { amount: 300, size: 60, speed: 'fast' }],
   ['sparkle', {}], ['sparkle', { where: 'all', colors: 'bright', speed: 'fast', size: 120, amount: 300 }], ['sparkle', { where: 'top' }], ['confetti', {}], ['confetti', { colors: 'silver', amount: 200, size: 60, speed: 'fast' }], ['fireworks', { when: 'always' }]]) {
