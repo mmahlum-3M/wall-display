@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- New pieces for holidays: **Drifting shapes** (hearts, balloons, shamrocks, petals, autumn leaves, bats) and **Row of shapes** (pumpkins, Easter eggs, hearts, shamrocks, leaves).
+- **Birthday greeting** names whoever has a birthday that day.
+- More colors for lights, sparkles, confetti and fireworks: red, white and blue, pink, pastel, orange and purple. Lights also in autumn colors.
+- **Fireworks** can start at any time of the day.
+
 ## 0.16.1
 
 - A **Text** piece can fill in the year by itself: write `{new year}` for the New Year that is nearest (in December that is already the next one), or `{year}` for this year.

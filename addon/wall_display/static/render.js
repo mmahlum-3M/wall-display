@@ -24,6 +24,7 @@ var WD = (function () {
     ['play', 'Play'], ['star', 'Star'], ['drop', 'Water drop'], ['gauge', 'Gauge'], ['sunrise', 'Sunrise'],
     ['sunny', 'Sun'], ['clear-night', 'Moon']];
   function growing(w) { return w.type === 'calendar' && w.resize !== 'fixed'; }
+  var GLITTERS = [['goldsilver', 'Gold and silver'], ['gold', 'Gold'], ['silver', 'Silver'], ['bright', 'Many colors'], ['usa', 'Red, white and blue'], ['pink', 'Pink and red'], ['pastel', 'Pastel'], ['halloween', 'Orange and purple']];
   var TYPES = {
     clock: { name: 'Clock', w: 0.6, h: 0.1, props: [
       { key: 'h24', label: '24-hour', type: 'bool', value: false },
@@ -106,7 +107,7 @@ var WD = (function () {
       { key: 'stay', label: 'Days to keep that text', type: 'number', value: 1, min: 1, max: 60 }].concat(STYLE, ALIGN) },
     lights: { name: 'String of lights', w: 1, h: 1, through: true, props: [
       { key: 'colors', label: 'Bulbs', type: 'select', value: 'classic', options: [['classic', 'Red, green, gold, blue and warm white'],
-        ['redgreen', 'Red and green'], ['warm', 'Warm white'], ['ice', 'Ice blue and white']] },
+        ['redgreen', 'Red and green'], ['warm', 'Warm white'], ['ice', 'Ice blue and white'], ['usa', 'Red, white and blue'], ['pink', 'Pink and red'], ['pastel', 'Pastel'], ['halloween', 'Orange and purple'], ['autumn', 'Autumn']] },
       { key: 'where', label: 'Hang them', type: 'select', value: 'around', options: [['around', 'All the way around'], ['top', 'Along the top'], ['sides', 'Top and sides']] },
       { key: 'size', label: 'Bulb size', type: 'number', value: 42, min: 16, max: 200 },
       { key: 'speed', label: 'Twinkle', type: 'select', value: 'slow', options: [['slow', 'Slow'], ['fast', 'Faster'], ['still', 'Steady, no twinkle']] }] },
@@ -116,23 +117,37 @@ var WD = (function () {
       { key: 'speed', label: 'Falls', type: 'select', value: 'slow', options: [['slow', 'Slowly'], ['fast', 'Faster']] },
       { key: 'opacity', label: 'Brightness %', type: 'number', value: 80, min: 5, max: 100 }] },
     sparkle: { name: 'Sparkling edges', w: 1, h: 1, through: true, props: [
-      { key: 'colors', label: 'Colors', type: 'select', value: 'goldsilver', options: [['goldsilver', 'Gold and silver'], ['gold', 'Gold'], ['silver', 'Silver'], ['bright', 'Many colors']] },
+      { key: 'colors', label: 'Colors', type: 'select', value: 'goldsilver', options: GLITTERS },
       { key: 'where', label: 'Sparkle', type: 'select', value: 'around', options: [['around', 'All the way around'], ['top', 'Along the top'], ['sides', 'Top and sides'], ['all', 'Everywhere']] },
       { key: 'amount', label: 'Sparkles', type: 'number', value: 90, min: 1, max: 300 },
       { key: 'size', label: 'Sparkle size', type: 'number', value: 40, min: 8, max: 120 },
       { key: 'speed', label: 'Twinkle', type: 'select', value: 'slow', options: [['slow', 'Slow'], ['fast', 'Faster']] }] },
     confetti: { name: 'Falling confetti', w: 1, h: 1, through: true, props: [
-      { key: 'colors', label: 'Colors', type: 'select', value: 'goldsilver', options: [['goldsilver', 'Gold and silver'], ['gold', 'Gold'], ['silver', 'Silver'], ['bright', 'Many colors']] },
+      { key: 'colors', label: 'Colors', type: 'select', value: 'goldsilver', options: GLITTERS },
       { key: 'amount', label: 'Pieces', type: 'number', value: 45, min: 1, max: 200 },
       { key: 'size', label: 'Size', type: 'number', value: 16, min: 4, max: 60 },
       { key: 'speed', label: 'Falls', type: 'select', value: 'slow', options: [['slow', 'Slowly'], ['fast', 'Faster']] },
       { key: 'opacity', label: 'Brightness %', type: 'number', value: 90, min: 5, max: 100 }] },
     fireworks: { name: 'Fireworks', w: 1, h: 1, through: true, props: [
-      { key: 'when', label: 'Show them', type: 'select', value: 'date', options: [['date', 'From midnight on the date below'], ['always', 'All the time']] },
+      { key: 'when', label: 'Show them', type: 'select', value: 'date', options: [['date', 'On the date below'], ['always', 'All the time']] },
       { key: 'on', label: 'Date each year, as month-day', type: 'text', value: '01-01' },
+      { key: 'start', label: 'Start at, 24-hour time', type: 'text', value: '00:00' },
       { key: 'minutes', label: 'Minutes they last', type: 'number', value: 15, min: 1, max: 1440 },
-      { key: 'colors', label: 'Colors', type: 'select', value: 'bright', options: [['goldsilver', 'Gold and silver'], ['gold', 'Gold'], ['silver', 'Silver'], ['bright', 'Many colors']] },
+      { key: 'colors', label: 'Colors', type: 'select', value: 'bright', options: GLITTERS },
       { key: 'size', label: 'Burst size', type: 'number', value: 260, min: 40, max: 800 }] },
+    drift: { name: 'Drifting shapes', w: 1, h: 1, through: true, props: [
+      { key: 'shape', label: 'Shape', type: 'select', value: 'hearts', options: [['hearts', 'Hearts, rising'], ['balloons', 'Balloons, rising'], ['shamrocks', 'Shamrocks, falling'], ['petals', 'Petals, falling'], ['leaves', 'Autumn leaves, falling'], ['bats', 'Bats, flying across']] },
+      { key: 'amount', label: 'How many', type: 'number', value: 24, min: 1, max: 120 },
+      { key: 'size', label: 'Size', type: 'number', value: 44, min: 8, max: 200 },
+      { key: 'speed', label: 'Moves', type: 'select', value: 'slow', options: [['slow', 'Slowly'], ['fast', 'Faster']] },
+      { key: 'opacity', label: 'Brightness %', type: 'number', value: 90, min: 5, max: 100 }] },
+    row: { name: 'Row of shapes', w: 0.9, h: 0.05, props: [
+      { key: 'shape', label: 'Shape', type: 'select', value: 'pumpkins', options: [['jacks', 'Pumpkins with faces'], ['pumpkins', 'Pumpkins'], ['eggs', 'Easter eggs'], ['hearts', 'Hearts'], ['shamrocks', 'Shamrocks'], ['leaves', 'Autumn leaves']] },
+      { key: 'gap', label: 'Space between %', type: 'number', value: 20, min: 0, max: 500 },
+      { key: 'opacity', label: 'Brightness %', type: 'number', value: 100, min: 5, max: 100 }] },
+    birthday: { name: 'Birthday greeting', w: 0.6, h: 0.03, props: [
+      { key: 'text', label: 'Greeting', type: 'text', value: 'Happy Birthday' },
+      { key: 'list', label: 'Names with month-day, like Ann 3-14, Bob 7-2', type: 'text', value: '' }].concat(STYLE, ALIGN) },
     box: { name: 'Box or line', w: 0.95, h: 0.004, props: [COLOR,
       { key: 'opacity', label: 'Opacity %', type: 'number', value: 100, min: 0, max: 100 },
       { key: 'radius', label: 'Corner radius', type: 'number', value: 0, min: 0, max: 500 }] }
@@ -396,7 +411,8 @@ var WD = (function () {
   // ---- Pieces that move all the time. Each gives small parts, every part with the box it stays inside,
   // so the Pi repaints only the parts that changed instead of the whole screen.
   var BULBS = { classic: ['#FF3B30', '#2FD15B', '#FFC23D', '#3F8CFF', '#FFE2B0'], redgreen: ['#FF3B30', '#2FD15B'],
-    warm: ['#FFD9A0'], ice: ['#8FD3FF', '#F2FAFF'] };
+    warm: ['#FFD9A0'], ice: ['#8FD3FF', '#F2FAFF'], usa: ['#FF3B40', '#F6F8FF', '#3F74FF'], pink: ['#FF5C8A', '#FFC2D4', '#FF2F4E'],
+    pastel: ['#FFB3CF', '#FFE9A3', '#A9E8C0', '#A9D4FF', '#D3B8FF'], halloween: ['#FF8A1F', '#A95BFF'], autumn: ['#FF8A2B', '#E2502B', '#FFC23D', '#B5651D'] };
   function chance(i, k) { var v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); } // the same every time
   function shade(color, by) {
     return '#' + [1, 3, 5].map(function (i) { return two16(Math.round(parseInt(color.substr(i, 2), 16) * by)); }).join('');
@@ -565,14 +581,115 @@ var WD = (function () {
       }
     }
   };
+  // ---- Shapes, drawn around their middle in a square of 1 by 1. Each gives its parts for a color and a step of its movement.
+  function ring(cx, cy, rx, ry, egg) { // a closed outline; an egg is narrower at the top
+    var d = [];
+    for (var i = 0; i < 24; i++) { var a = 2 * Math.PI * i / 24, y = Math.sin(a); d.push([i ? 'L' : 'M', cx + Math.cos(a) * rx * (1 + (egg || 0) * y), cy + y * ry]); }
+    return d.concat([['Z']]);
+  }
+  function band(y1, y2, wave) { // a stripe across the egg
+    var d = [], n = 14, wide = function (y) { var v = y / 0.48; return 0.36 * Math.sqrt(Math.max(0, 1 - v * v)) * (1 + 0.16 * v) * 0.985; };
+    for (var k = 0; k < 2; k++) for (var i = 0; i <= n; i++) {
+      var u = k ? 1 - 2 * i / n : 2 * i / n - 1, y = (k ? y2 : y1) + wave * (i % 2 ? 1 : -1) * (Math.abs(u) === 1 ? 0 : 1);
+      d.push([k || i ? 'L' : 'M', u * wide(y), y]);
+    }
+    return d.concat([['Z']]);
+  }
+  var HEART = [['M', 0, 0.46], ['C', -0.2, 0.28, -0.5, 0.08, -0.5, -0.17], ['C', -0.5, -0.38, -0.34, -0.46, -0.24, -0.46], ['C', -0.12, -0.46, -0.03, -0.38, 0, -0.26],
+    ['C', 0.03, -0.38, 0.12, -0.46, 0.24, -0.46], ['C', 0.34, -0.46, 0.5, -0.38, 0.5, -0.17], ['C', 0.5, 0.08, 0.2, 0.28, 0, 0.46], ['Z']];
+  var MAPLE = [[0, -0.5], [0.09, -0.31], [0.2, -0.36], [0.16, -0.1], [0.3, -0.23], [0.34, -0.14], [0.49, -0.17], [0.43, -0.02], [0.49, 0.04], [0.25, 0.21], [0.28, 0.29], [0.025, 0.26], [0.02, 0.5]];
+  MAPLE = MAPLE.concat(MAPLE.slice(1).reverse().map(function (c) { return [-c[0], c[1]]; })).map(function (c, i) { return [i ? 'L' : 'M'].concat(c); }).concat([['Z']]);
+  function put(d, s, a, x, y, flat) { // the outline scaled, turned and moved
+    var cos = Math.cos(a), sin = Math.sin(a), f = flat === undefined ? 1 : flat;
+    return d.map(function (c) {
+      var out = [c[0]];
+      for (var i = 1; i < c.length; i += 2) out.push(Math.round((x + (c[i] * f * cos - c[i + 1] * sin) * s) * 100) / 100, Math.round((y + (c[i] * f * sin + c[i + 1] * cos) * s) * 100) / 100);
+      return out;
+    });
+  }
+  function pumpkin(face) {
+    return function (color) {
+      var out = [{ d: [['M', -0.05, -0.24], ['C', -0.04, -0.34, -0.02, -0.4, 0.05, -0.47], ['L', 0.13, -0.42], ['C', 0.07, -0.37, 0.06, -0.32, 0.06, -0.24], ['Z']], color: '#5E7D32' }];
+      [[-0.29, 0.2, 0.72], [0.29, 0.2, 0.72], [-0.16, 0.21, 0.86], [0.16, 0.21, 0.86], [0, 0.17, 1]].forEach(function (r) { out.push({ d: ring(r[0], 0.1, r[1], 0.36 - (1 - r[2]) * 0.14), color: shade(color, r[2]) }); });
+      if (face) [[['M', -0.27, 0.05], ['L', -0.17, -0.12], ['L', -0.07, 0.05], ['Z']], [['M', 0.27, 0.05], ['L', 0.17, -0.12], ['L', 0.07, 0.05], ['Z']], [['M', -0.04, 0.14], ['L', 0, 0.06], ['L', 0.04, 0.14], ['Z']],
+        [['M', -0.32, 0.17], ['L', -0.17, 0.23], ['L', -0.12, 0.2], ['L', -0.07, 0.25], ['L', 0.07, 0.25], ['L', 0.12, 0.2], ['L', 0.17, 0.23], ['L', 0.32, 0.17], ['C', 0.22, 0.36, 0.12, 0.38, 0.08, 0.38], ['L', 0.05, 0.32], ['L', -0.05, 0.32], ['L', -0.08, 0.38], ['C', -0.12, 0.38, -0.22, 0.36, -0.32, 0.17], ['Z']]]
+        .forEach(function (d) { out.push({ d: d, color: '#FFE27A' }); });
+      return out;
+    };
+  }
+  var SHAPES = {
+    hearts: { colors: ['#FF4F7B', '#FF9DB8', '#E8274B'], tilt: 0.32, up: true, parts: function (color) { return [{ d: HEART, color: color }]; } },
+    shamrocks: { colors: ['#2FA84F', '#57C46E', '#1F8A3D'], tilt: 0.6, parts: function (color) {
+      return [{ d: [['M', -0.02, 0], ['C', 0, 0.2, 0.03, 0.34, 0.13, 0.47], ['L', 0.2, 0.42], ['C', 0.1, 0.3, 0.06, 0.18, 0.03, 0], ['Z']], color: shade(color, 0.8) }].concat([0, 1.92, -1.92].map(function (a) {
+        return { d: put(HEART, 0.5, a, Math.sin(a) * 0.22, -Math.cos(a) * 0.22 + 0.02), color: color }; }));
+    } },
+    petals: { colors: ['#FFC4DA', '#FFE3EC', '#FFD9A8', '#D9C6FF'], turns: true, flips: true, parts: function (color) { return [{ d: [['M', 0, 0.45], ['C', -0.42, 0.18, -0.36, -0.36, -0.06, -0.42], ['L', 0, -0.34], ['L', 0.06, -0.42], ['C', 0.36, -0.36, 0.42, 0.18, 0, 0.45], ['Z']], color: color }]; } },
+    leaves: { colors: ['#D9541E', '#E8962A', '#B8321F', '#D8B032', '#9A5A24'], turns: true, flips: true, parts: function (color, step, n) {
+      return n % 2 ? [{ d: [['M', 0, -0.48], ['C', 0.4, -0.2, 0.32, 0.2, 0.02, 0.36], ['L', 0.02, 0.5], ['L', -0.02, 0.5], ['L', -0.02, 0.36], ['C', -0.32, 0.2, -0.4, -0.2, 0, -0.48], ['Z']], color: color },
+        { d: [['M', -0.012, -0.34], ['L', 0.012, -0.34], ['L', 0.018, 0.36], ['L', -0.018, 0.36], ['Z']], color: shade(color, 0.7) }] : [{ d: MAPLE, color: color }];
+    } },
+    balloons: { colors: ['#FF5A6E', '#58B7FF', '#FFD04A', '#7BD88A', '#C08BFF'], tilt: 0.14, up: true, parts: function (color) {
+      return [{ d: [['M', -0.008, 0.14], ['C', 0.05, 0.25, -0.05, 0.36, 0.01, 0.5], ['L', 0.025, 0.5], ['C', -0.03, 0.36, 0.07, 0.25, 0.008, 0.14], ['Z']], color: '#D8D8D8' }, { d: [['M', 0, 0.09], ['L', 0.05, 0.16], ['L', -0.05, 0.16], ['Z']], color: shade(color, 0.8) },
+        { d: ring(0, -0.19, 0.25, 0.3, -0.1), color: color }, { d: put(ring(0, 0, 0.045, 0.09), 1, 0.5, -0.11, -0.31), color: '#FFFFFF', alpha: 0.5 }];
+    } },
+    bats: { colors: ['#7C6A9C', '#5C4C7C'], flaps: true, parts: function (color, step) {
+      var up = Math.sin(2 * Math.PI * step) * 0.2, wing = function (m) { return [['M', 0, -0.07], ['C', m * 0.12, -0.12 - up * 0.4, m * 0.22, -0.16 - up, m * 0.5, -0.08 - up * 1.1], ['C', m * 0.44, 0 - up * 0.7, m * 0.42, 0.06 - up * 0.5, m * 0.4, 0.13 - up * 0.6],
+        ['C', m * 0.34, 0.05 - up * 0.4, m * 0.27, 0.05 - up * 0.3, m * 0.23, 0.13 - up * 0.3], ['C', m * 0.18, 0.06, m * 0.1, 0.06, 0, 0.14], ['Z']]; };
+      return [{ d: wing(1), color: color }, { d: wing(-1), color: color }, { d: ring(0, 0.02, 0.06, 0.13), color: shade(color, 0.8) },
+        { d: [['M', -0.06, -0.06], ['L', -0.06, -0.19], ['L', -0.015, -0.12], ['L', 0.015, -0.12], ['L', 0.06, -0.19], ['L', 0.06, -0.06], ['Z']], color: shade(color, 0.8) }];
+    } },
+    pumpkins: { colors: ['#F08A24', '#E0701A', '#F5A13C'], parts: pumpkin(false) },
+    jacks: { colors: ['#F08A24', '#E0701A'], parts: pumpkin(true) },
+    eggs: { colors: ['#FFB3CF', '#A9D4FF', '#FFE08A', '#A9E8C0', '#D3B8FF'], parts: function (color, step, n) {
+      var light = ['#FFFFFF', '#FFF3B8', '#FF9FBF', '#FFFFFF', '#FFE08A'][n % 5], out = [{ d: ring(0, 0, 0.36, 0.48, 0.16), color: color }];
+      if (n % 3 === 2) [[-0.12, -0.2], [0.13, -0.12], [-0.17, 0.05], [0.04, 0.1], [0.2, 0.16], [-0.1, 0.28]].forEach(function (c) { out.push({ d: ring(c[0], c[1], 0.055, 0.055), color: light }); });
+      else out.push({ d: band(-0.17, -0.07, n % 3 ? 0 : 0.025), color: light }, { d: band(0.08, 0.2, n % 3 ? 0 : 0.03), color: light });
+      return out;
+    } }
+  };
+  var STEPS = 12;
+  // One shape as drawing commands. step counts through its movement: turning over, swaying or flapping.
+  function shape(kind, n, step, z, a, alpha, x, y) {
+    var part = step / STEPS, turn = a + (kind.turns ? 2 * Math.PI * part : kind.tilt ? kind.tilt * Math.sin(2 * Math.PI * part) : 0), flat = kind.flips ? 0.45 + 0.55 * Math.abs(Math.cos(2 * Math.PI * part)) : 1;
+    return kind.parts(kind.colors[n], part, n).map(function (c) {
+      return { op: 'path', x: 0, y: 0, s: 1, d: put(c.d, z, turn, x || 0, y || 0, flat), fill: true, lw: 0, color: c.color, alpha: alpha * (c.alpha || 1) };
+    });
+  }
+  LIVE.drift = {
+    sprites: function (o) {
+      var kind = SHAPES[o.shape] || SHAPES.hearts, out = [], bright = Math.max(0.05, Math.min(1, (+o.opacity || 90) / 100)), size = Math.max(8, +o.size || 44);
+      kind.colors.forEach(function (color, n) {
+        NEAR.forEach(function (near) {
+          for (var i = 0; i < STEPS; i++) { var r = size * near * 0.74; out.push({ box: [-r, -r, 2 * r, 2 * r], cmds: shape(kind, n, i, size * near, 0, bright * (0.7 + 0.3 * near)) }); }
+        });
+      });
+      return out;
+    },
+    moves: function (o, t) {
+      var kind = SHAPES[o.shape] || SHAPES.hearts, out = [], size = Math.max(8, +o.size || 44), many = Math.max(1, Math.min(120, +o.amount || 24)), pace = o.speed === 'fast' ? 2.2 : 1;
+      for (var i = 0; i < many; i++) {
+        var near = Math.floor(chance(i, 3) * NEAR.length), r = size * NEAR[near] * 0.74, across = !!kind.flaps, way = (across ? o.w : o.h) + 2 * r;
+        var gone = t / 1000 * ((across ? 46 : 20) + 24 * chance(i, 8)) * (0.6 + 0.4 * NEAR[near]) * pace + chance(i, 4) * way, turn = Math.floor(gone / way) % 997, k = i + turn * 7, on = gone % way - r;
+        var sway = Math.sin(t / 1000 * (0.35 + 0.4 * chance(i, 6)) + 6.3 * chance(i, 7)), x, y;
+        if (across) { x = chance(k, 9) < 0.5 ? on : o.w - on; y = r + chance(k, 5) * (o.h - 2 * r) + sway * size * 0.7; }
+        else { x = chance(k, 5) * o.w + sway * size * (kind.turns ? 1.1 : 0.55); y = kind.up ? o.h - on : on; }
+        var step = Math.floor((t / 1000 * (across ? 1.5 + 0.7 * chance(i, 9) : kind.turns ? 0.16 + 0.14 * chance(i, 9) : 0.22 + 0.1 * chance(i, 9)) * pace + chance(i, 10)) * STEPS) % STEPS;
+        out.push((i % kind.colors.length * NEAR.length + near) * STEPS + step, Math.round((o.x + x) * 100) / 100, Math.round((o.y + y) * 100) / 100, 1);
+      }
+      return out;
+    }
+  };
+  var NEAR = [0.55, 0.78, 1];
   var STARS = [0.4, 0.65, 1], PAPERS = [0.7, 1], TURNS = 16, SPARKS = 36;
   function GLITTER(o) {
-    return { gold: ['#FFD76A', '#F2B632', '#FFEBB0'], silver: ['#F4F7FB', '#C9D3DF', '#FFFFFF'], bright: ['#FFD04A', '#FF5A6E', '#58C7FF', '#7BE07B', '#C78BFF'] }[o.colors] || ['#FFD76A', '#E9EEF5', '#F2B632'];
+    return { gold: ['#FFD76A', '#F2B632', '#FFEBB0'], silver: ['#F4F7FB', '#C9D3DF', '#FFFFFF'], bright: ['#FFD04A', '#FF5A6E', '#58C7FF', '#7BE07B', '#C78BFF'],
+      usa: BULBS.usa, pink: BULBS.pink, pastel: BULBS.pastel, halloween: BULBS.halloween }[o.colors] || ['#FFD76A', '#E9EEF5', '#F2B632'];
   }
   // Whether it is time for the fireworks.
   function bang(o, t) {
     if (o.when === 'always') return true;
-    var m = /^\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*$/.exec(o.on), from = m && new Date(new Date(t).getFullYear(), m[1] - 1, +m[2]).getTime();
+    var m = /^\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*$/.exec(o.on), at = /^\s*(\d{1,2})\s*:\s*(\d{2})\s*$/.exec(o.start) || [0, 0, 0];
+    var from = m && new Date(new Date(t).getFullYear(), m[1] - 1, +m[2], +at[1], +at[2]).getTime();
     return !!m && t >= from && t < from + Math.max(1, +o.minutes || 15) * 60000;
   }
   function flakes(o) { return Math.max(1, Math.min(300, +o.amount || 60)); }
@@ -595,7 +712,7 @@ var WD = (function () {
     var hide = o.type === 'sparkle' && display.widgets.some(function (w) { return w.type === 'fireworks' && bang(w, t); });
     return hide ? [] : LIVE[o.type].moves(o, t);
   }
-  var PACE = { lights: 100, snow: 33, sparkle: 66, confetti: 33, fireworks: 33 };
+  var PACE = { lights: 100, snow: 33, sparkle: 66, confetti: 33, fireworks: 33, drift: 33 };
   // Milliseconds between steps of what moves on this display, or 0 when nothing does.
   function pace(display, nowMs) {
     return display.widgets.reduce(function (least, w) {
@@ -634,7 +751,21 @@ var WD = (function () {
         });
       });
     },
-    snow: function () { }, sparkle: function () { }, confetti: function () { }, fireworks: function () { },
+    snow: function () { }, sparkle: function () { }, confetti: function () { }, fireworks: function () { }, drift: function () { },
+    row: function (p, o) { // along the longer side of its box, standing on the bottom
+      var down = o.h > o.w, z = Math.max(4, down ? o.w : o.h), long = down ? o.h : o.w, kinds = SHAPES[o.shape] || SHAPES.pumpkins;
+      var many = Math.max(1, Math.floor((long / z + (+o.gap || 0) / 100) / (1 + (+o.gap || 0) / 100) + 1e-6)), step = long / many;
+      for (var i = 0; i < many; i++) {
+        var c = (i + 0.5) * step, tilt = o.shape === 'leaves' ? 5.2 * chance(i, 1) : (chance(i, 1) - 0.5) * 0.24;
+        shape(kinds, i % kinds.colors.length, 0, z * (0.9 + 0.1 * chance(i, 2)), tilt, Math.max(0.05, Math.min(1, (+o.opacity || 100) / 100)), down ? o.x + o.w / 2 : o.x + c, down ? o.y + c : o.y + o.h / 2).forEach(function (cmd) { p.out.push(cmd); });
+      }
+    },
+    birthday: function (p, o, data, now) {
+      var names = String(o.list || '').split(/[,;\n]/).map(function (part) { return /^\s*(.+?)\s+(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*$/.exec(part); })
+        .filter(function (m) { return m && +m[2] === now.getMonth() + 1 && +m[3] === now.getDate(); }).map(function (m) { return m[1]; });
+      var all = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+      line(p, o, (o.text || 'Happy Birthday') + (all ? ', ' + all : '') + '!');
+    },
     clock: function (p, o, data, now) {
       var time = clockText(now, o.h24), K = 0.4;
       var tail = function (size) { return o.seconds ? p.width(o, size * K, '00') + size * 0.05 : 0; };
@@ -967,10 +1098,10 @@ var WD = (function () {
 
   // Pieces that need not be worked out again every second, and what else than their settings changes them.
   // A calendar takes a Pi a tenth of a second, which would stop the snow for a moment.
-  var KEPT = ['lights', 'date', 'text', 'value', 'weather', 'forecast', 'doors', 'calendar', 'graph', 'countdown', 'box'];
+  var KEPT = ['lights', 'date', 'text', 'value', 'weather', 'forecast', 'doors', 'calendar', 'graph', 'countdown', 'birthday', 'row', 'box'];
   function version(o, data, now) {
     var minute = Math.floor(now.getTime() / 60000);
-    if (o.type === 'lights' || o.type === 'box') return 0;
+    if (o.type === 'lights' || o.type === 'box' || o.type === 'row') return 0;
     if (o.type !== 'calendar') return [cur.changes, minute];
     if (o.hidePast && cur.past.at !== minute + '/' + cur.events) {
       cur.past = { at: minute + '/' + cur.events, count: 0 };
@@ -1001,7 +1132,7 @@ var WD = (function () {
       if (key) kept[i] = key;
       stretch(p, o, data, now, display);
       // Capitals fill the box of a line of text, so leave room below for letters like g.
-      var spill = ['clock', 'date', 'text', 'value', 'countdown'].indexOf(o.type) >= 0 ? o.h * 0.4 : 0;
+      var spill = ['clock', 'date', 'text', 'value', 'countdown', 'birthday'].indexOf(o.type) >= 0 ? o.h * 0.4 : 0;
       p.shadow = !!o.shadow;
       p.out.push({ op: 'clip', x: o.x, y: o.y - spill, w: o.w, h: o.h + 2 * spill });
       if (key) p.out[p.out.length - 1].keep = i;

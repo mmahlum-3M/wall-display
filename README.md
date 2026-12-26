@@ -118,7 +118,7 @@ The forecast shows it when the weather service gives one. Home Assistant's defau
 - **Camera** shows a new still picture every few seconds, not live video.
 - **Text** can hold a year that keeps itself right: `Happy New Year {new year}` says the coming year from July on, and the current one from January. `{year}` is always the current year.
 - **Fireworks** wait for midnight on their date, New Year's unless you change it. Choose **All the time** to see them now. **Sparkling edges** make way while they last.
-- **String of lights**, **Sparkling edges**, **Falling snow**, **Falling confetti** and **Fireworks** cover the whole display, so clicks go through them. Click the background, then use the **Change** buttons on the right. **Countdown** shows the days until a date each year.
+- **String of lights**, **Sparkling edges**, **Falling snow**, **Falling confetti**, **Drifting shapes** and **Fireworks** cover the whole display, so clicks go through them. Click the background, then use the **Change** buttons on the right. **Row of shapes** fills its box with pumpkins, eggs, hearts, shamrocks or leaves, downward when the box is taller than wide. **Countdown** shows the days until a date each year. **Birthday greeting** takes a list like `Ann 3-14, Bob 7-2` and names whoever it is that day.
 - **Conditions**, at the bottom of every piece's settings, change its color, hide it or show it depending on any entity. If the entity has no value, only "unavailable or unknown" is true.
 
 ## If the connection drops

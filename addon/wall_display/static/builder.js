@@ -303,7 +303,7 @@ function add(type, cx, cy) {
     if (prev && key in w) w[key] = prev[key];
   }
   if (type === 'photos') display.widgets.unshift(w); // photos go behind
-  else if (['snow', 'confetti', 'fireworks'].includes(type)) { // in front of the pictures, behind the words
+  else if (['snow', 'confetti', 'fireworks', 'drift'].includes(type)) { // in front of the pictures, behind the words
     const at = display.widgets.findIndex((o) => !['photos', 'camera'].includes(o.type));
     display.widgets.splice(at < 0 ? display.widgets.length : at, 0, w);
   } else display.widgets.push(w);
